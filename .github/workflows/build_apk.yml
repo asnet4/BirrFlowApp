@@ -12,11 +12,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Generate Complete Android Project Structure
+      - name: Generate Zero-Dependency Native Android Project
         run: |
           mkdir -p app/src/main/java/com/birrflow/app
 
-          cat << 'EOF' > settings.gradle.kts
+          cat << 'EOF' > settings.gradle
           pluginManagement {
               repositories {
                   google()
@@ -32,63 +32,49 @@ jobs:
               }
           }
           rootProject.name = "BirrFlow"
-          include(":app")
+          include ':app'
           EOF
 
-          cat << 'EOF' > build.gradle.kts
+          cat << 'EOF' > build.gradle
           plugins {
-              id("com.android.application") version "8.5.2" apply false
-              id("org.jetbrains.kotlin.android") version "1.9.22" apply false
+              id 'com.android.application' version '8.2.2' apply false
+              id 'org.jetbrains.kotlin.android' version '1.9.22' apply false
           }
           EOF
 
-          cat << 'EOF' > app/build.gradle.kts
+          cat << 'EOF' > app/build.gradle
           plugins {
-              id("com.android.application")
-              id("org.jetbrains.kotlin.android")
+              id 'com.android.application'
+              id 'org.jetbrains.kotlin.android'
           }
 
           android {
-              namespace = "com.birrflow.app"
-              compileSdk = 35
+              namespace 'com.birrflow.app'
+              compileSdk 34
 
               defaultConfig {
-                  applicationId = "com.birrflow.app"
-                  minSdk = 26
-                  targetSdk = 34
-                  versionCode = 1
-                  versionName = "1.0"
+                  applicationId "com.birrflow.app"
+                  minSdk 26
+                  targetSdk 34
+                  versionCode 1
+                  versionName "1.0"
               }
 
               buildTypes {
                   release {
-                      isMinifyEnabled = false
+                      minifyEnabled false
                   }
               }
               compileOptions {
-                  sourceCompatibility = JavaVersion.VERSION_17
-                  targetCompatibility = JavaVersion.VERSION_17
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
               }
               kotlinOptions {
-                  jvmTarget = "17"
-              }
-              buildFeatures {
-                  compose = true
-              }
-              composeOptions {
-                  kotlinCompilerExtensionVersion = "1.5.10"
+                  jvmTarget = '17'
               }
           }
 
           dependencies {
-              implementation("androidx.core:core-ktx:1.12.0")
-              implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
-              implementation("androidx.activity:activity-compose:1.8.2")
-              implementation("androidx.compose.ui:ui:1.5.4")
-              implementation("androidx.compose.ui:ui-graphics:1.5.4")
-              implementation("androidx.compose.material3:material3:1.1.2")
-              implementation("androidx.compose.material:material-icons-extended:1.5.4")
-              implementation("com.google.code.gson:gson:2.10.1")
           }
           EOF
 
@@ -130,67 +116,44 @@ jobs:
           package com.birrflow.app
 
           import android.Manifest
+          import android.app.Activity
+          import android.app.AlertDialog
           import android.content.BroadcastReceiver
           import android.content.Context
           import android.content.Intent
           import android.content.pm.PackageManager
+          import android.graphics.Color
+          import android.graphics.Typeface
+          import android.graphics.drawable.GradientDrawable
           import android.net.Uri
           import android.os.Bundle
           import android.provider.Telephony
-          import androidx.activity.ComponentActivity
-          import androidx.activity.compose.rememberLauncherForActivityResult
-          import androidx.activity.compose.setContent
-          import androidx.activity.result.contract.ActivityResultContracts
-          import androidx.compose.foundation.background
-          import androidx.compose.foundation.clickable
-          import androidx.compose.foundation.layout.*
-          import androidx.compose.foundation.lazy.LazyColumn
-          import androidx.compose.foundation.lazy.LazyRow
-          import androidx.compose.foundation.lazy.items
-          import androidx.compose.foundation.shape.RoundedCornerShape
-          import androidx.compose.material.icons.Icons
-          import androidx.compose.material.icons.filled.*
-          import androidx.compose.material3.*
-          import androidx.compose.runtime.*
-          import androidx.compose.ui.Alignment
-          import androidx.compose.ui.Modifier
-          import androidx.compose.ui.draw.clip
-          import androidx.compose.ui.graphics.Brush
-          import androidx.compose.ui.graphics.Color
-          import androidx.compose.ui.platform.LocalContext
-          import androidx.compose.ui.text.font.FontWeight
-          import androidx.compose.ui.text.style.TextOverflow
-          import androidx.compose.ui.unit.dp
-          import androidx.compose.ui.unit.sp
-          import androidx.core.content.ContextCompat
-          import com.google.gson.Gson
-          import com.google.gson.reflect.TypeToken
-          import kotlinx.coroutines.Dispatchers
-          import kotlinx.coroutines.flow.MutableSharedFlow
-          import kotlinx.coroutines.flow.asSharedFlow
-          import kotlinx.coroutines.launch
-          import kotlinx.coroutines.withContext
+          import android.text.Editable
+          import android.text.TextWatcher
+          import android.view.Gravity
+          import android.view.View
+          import android.view.ViewGroup
+          import android.widget.*
+          import org.json.JSONArray
+          import org.json.JSONObject
           import java.text.NumberFormat
           import java.text.SimpleDateFormat
           import java.util.*
 
-          enum class TxType { INCOME, EXPENSE }
-
           data class BankTransaction(
               val id: String = UUID.randomUUID().toString(),
               val bank: String,
-              val type: TxType,
+              val isIncome: Boolean,
               val amount: Double,
               val balance: Double?,
               val person: String,
-              val category: String = "ያልተመደበ (Uncategorized)",
+              val category: String = "ያልተመደበ",
               val date: String,
               val timestamp: Long,
-              val ref: String,
-              val rawBody: String = ""
+              val ref: String
           )
 
-          val ETHIOPIAN_CATEGORIES = listOf(
+          val CATEGORIES = arrayOf(
               "ያልተመደበ (Uncategorized)",
               "ንግድ (Business)",
               "ደመወዝ (Salary)",
@@ -201,114 +164,100 @@ jobs:
               "ሌላ (Other)"
           )
 
-          object TransactionRepository {
-              private const val PREF_NAME = "birr_flow_native_db"
-              private const val KEY_TX = "transactions_v1"
-              private val gson = Gson()
+          object TransactionStore {
+              private const val PREF = "birr_flow_db"
+              private const val KEY = "tx_list_v1"
 
-              private val _newSmsEvent = MutableSharedFlow<BankTransaction>(extraBufferCapacity = 10)
-              val newSmsEvent = _newSmsEvent.asSharedFlow()
-
-              fun loadAll(context: Context): List<BankTransaction> {
-                  return try {
-                      val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-                      val json = prefs.getString(KEY_TX, null) ?: return emptyList()
-                      val type = object : TypeToken<List<BankTransaction>>() {}.type
-                      gson.fromJson<List<BankTransaction>>(json, type)
-                          ?.sortedByDescending { it.timestamp }
-                          ?: emptyList()
-                  } catch (e: Exception) {
-                      emptyList()
-                  }
-              }
-
-              fun saveAll(context: Context, list: List<BankTransaction>) {
+              fun loadAll(context: Context): MutableList<BankTransaction> {
+                  val list = mutableListOf<BankTransaction>()
+                  val raw = context.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(KEY, null) ?: return list
                   try {
-                      val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-                      prefs.edit().putString(KEY_TX, gson.toJson(list)).apply()
+                      val arr = JSONArray(raw)
+                      for (i in 0 until arr.length()) {
+                          val o = arr.getJSONObject(i)
+                          list.add(
+                              BankTransaction(
+                                  id = o.optString("id", UUID.randomUUID().toString()),
+                                  bank = o.optString("bank", "Other"),
+                                  isIncome = o.optBoolean("isIncome", true),
+                                  amount = o.optDouble("amount", 0.0),
+                                  balance = if (o.has("balance") && !o.isNull("balance")) o.getDouble("balance") else null,
+                                  person = o.optString("person", ""),
+                                  category = o.optString("category", "ያልተመደበ"),
+                                  date = o.optString("date", ""),
+                                  timestamp = o.optLong("timestamp", 0L),
+                                  ref = o.optString("ref", "")
+                              )
+                          )
+                      }
                   } catch (e: Exception) {
                       e.printStackTrace()
                   }
+                  list.sortByDescending { it.timestamp }
+                  return list
               }
 
-              fun insertDeduplicated(context: Context, incoming: List<BankTransaction>, emitLive: Boolean = false): Int {
+              fun saveAll(context: Context, list: List<BankTransaction>) {
+                  val arr = JSONArray()
+                  for (tx in list.sortedByDescending { it.timestamp }) {
+                      val o = JSONObject()
+                      o.put("id", tx.id)
+                      o.put("bank", tx.bank)
+                      o.put("isIncome", tx.isIncome)
+                      o.put("amount", tx.amount)
+                      if (tx.balance != null) o.put("balance", tx.balance) else o.put("balance", JSONObject.NULL)
+                      o.put("person", tx.person)
+                      o.put("category", tx.category)
+                      o.put("date", tx.date)
+                      o.put("timestamp", tx.timestamp)
+                      o.put("ref", tx.ref)
+                      arr.put(o)
+                  }
+                  context.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString(KEY, arr.toString()).apply()
+              }
+
+              fun insertDeduplicated(context: Context, incoming: List<BankTransaction>): Int {
                   if (incoming.isEmpty()) return 0
-                  val existing = loadAll(context).toMutableList()
-                  var addedCount = 0
-
+                  val existing = loadAll(context)
+                  var added = 0
                   for (item in incoming) {
-                      val isDuplicate = existing.any { ex ->
-                          ex.bank == item.bank &&
-                          ex.ref.equals(item.ref, ignoreCase = true) &&
-                          kotlin.math.abs(ex.amount - item.amount) < 0.005
+                      val dup = existing.any {
+                          it.bank == item.bank &&
+                          it.ref.equals(item.ref, ignoreCase = true) &&
+                          kotlin.math.abs(it.amount - item.amount) < 0.005
                       }
-                      if (!isDuplicate) {
+                      if (!dup) {
                           existing.add(item)
-                          addedCount++
-                          if (emitLive) {
-                              _newSmsEvent.tryEmit(item)
-                          }
+                          added++
                       }
                   }
-
-                  if (addedCount > 0) {
-                      saveAll(context, existing.sortedByDescending { it.timestamp })
-                  }
-                  return addedCount
-              }
-
-              fun updateCategory(context: Context, txId: String, newCategory: String) {
-                  val updated = loadAll(context).map {
-                      if (it.id == txId) it.copy(category = newCategory) else it
-                  }
-                  saveAll(context, updated)
-              }
-
-              fun deleteTransaction(context: Context, txId: String) {
-                  val updated = loadAll(context).filterNot { it.id == txId }
-                  saveAll(context, updated)
+                  if (added > 0) saveAll(context, existing)
+                  return added
               }
           }
 
-          object EthiopianBankSmsParser {
-
+          object EthiopianSmsParser {
               private fun normalizePhone(raw: String): String {
-                  val digits = raw.replace(Regex("\\D"), "")
-                  return if (digits.startsWith("251") && digits.length == 12) {
-                      "0" + digits.substring(3)
-                  } else {
-                      digits
-                  }
+                  val d = raw.replace(Regex("\\D"), "")
+                  return if (d.startsWith("251") && d.length == 12) "0" + d.substring(3) else d
               }
 
-              private fun cleanReceiptFooter(rawText: String): String {
-                  return rawText
-                      .replace(Regex("\\s+"), " ")
-                      .replace(
-                          Regex("(?:to\\s+download\\s+(?:your\\s+)?(?:e-?)?receipt|click\\s+here|https?://\\S+|thank\\s+you\\s+for\\s+(?:banking|using)\\b).*$", RegexOption.IGNORE_CASE),
-                          ""
-                      )
+              private fun cleanFooter(raw: String): String {
+                  return raw.replace(Regex("\\s+"), " ")
+                      .replace(Regex("(?:to\\s+download\\s+(?:your\\s+)?(?:e-?)?receipt|click\\s+here|https?://\\S+|thank\\s+you\\s+for\\s+(?:banking|using)\\b).*$", RegexOption.IGNORE_CASE), "")
                       .trim()
               }
 
-              fun parse(rawBody: String, senderAddress: String = "", smsTimestampMillis: Long = System.currentTimeMillis()): BankTransaction? {
-                  val text = cleanReceiptFooter(rawBody)
+              fun parse(rawBody: String, sender: String = "", tsMillis: Long = System.currentTimeMillis()): BankTransaction? {
+                  val text = cleanFooter(rawBody)
                   if (text.length < 15) return null
-
-                  val lower = "$senderAddress $text".lowercase(Locale.ROOT)
+                  val lower = "$sender $text".lowercase(Locale.ROOT)
 
                   val bank = when {
-                      senderAddress.trim() == "127" ||
-                          lower.contains("telebirr") ||
-                          lower.contains("ethio telecom") ||
-                          lower.contains("ቴሌብር") ||
+                      sender.trim() == "127" || lower.contains("telebirr") || lower.contains("ethio telecom") || lower.contains("ቴሌብር") ||
                           Regex("\\b(?:dl|dk|bfl)[0-9a-z]{5,}", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "Telebirr"
-
-                      lower.contains("commercial bank") ||
-                          lower.contains("with cbe") ||
-                          lower.contains("ንግድ ባንክ") ||
+                      lower.contains("commercial bank") || lower.contains("with cbe") || lower.contains("ንግድ ባንክ") ||
                           Regex("\\bft\\d{6,}", RegexOption.IGNORE_CASE).containsMatchIn(text) -> "CBE"
-
                       lower.contains("abyssinia") || lower.contains("boa") -> "Abyssinia"
                       lower.contains("awash") -> "Awash"
                       lower.contains("dashen") -> "Dashen"
@@ -317,792 +266,468 @@ jobs:
                       else -> return null
                   }
 
-                  val incMatch = Regex("credited|received|deposited|ገቢ|ተቀብለ", RegexOption.IGNORE_CASE).find(lower)
-                  val expMatch = Regex("debited|transferred|\\bsent\\b|\\bpaid\\b|payment|withdraw|purchase|bought|ወጪ|ተቀንሷል|ልከ|ከፍለዋል", RegexOption.IGNORE_CASE).find(lower)
+                  val inc = Regex("credited|received|deposited|ገቢ|ተቀብለ", RegexOption.IGNORE_CASE).find(lower)
+                  val exp = Regex("debited|transferred|\\bsent\\b|\\bpaid\\b|payment|withdraw|purchase|bought|ወጪ|ተቀንሷል|ልከ|ከፍለዋል", RegexOption.IGNORE_CASE).find(lower)
+                  if (inc == null && exp == null) return null
+                  val isIncome = exp == null || (inc != null && inc.range.first < exp.range.first)
 
-                  if (incMatch == null && expMatch == null) return null
-                  val type = if (expMatch == null || (incMatch != null && incMatch.range.first < expMatch.range.first)) {
-                      TxType.INCOME
-                  } else {
-                      TxType.EXPENSE
-                  }
-
-                  val amountRegex = Regex("(?:ETB|Birr|ብር)\\s*([0-9,]+(?:\\.[0-9]{1,2})?)|([0-9,]+(?:\\.[0-9]{1,2})?)\\s*(?:ETB|Birr|ብር)", RegexOption.IGNORE_CASE)
-                  val amountMatch = amountRegex.find(text) ?: return null
-                  val amountStr = (amountMatch.groupValues[1].ifEmpty { amountMatch.groupValues[2] }).replace(",", "")
-                  val amount = amountStr.toDoubleOrNull() ?: return null
+                  val amtMatch = Regex("(?:ETB|Birr|ብር)\\s*([0-9,]+(?:\\.[0-9]{1,2})?)|([0-9,]+(?:\\.[0-9]{1,2})?)\\s*(?:ETB|Birr|ብር)", RegexOption.IGNORE_CASE).find(text) ?: return null
+                  val amtStr = (amtMatch.groupValues[1].ifEmpty { amtMatch.groupValues[2] }).replace(",", "")
+                  val amount = amtStr.toDoubleOrNull() ?: return null
                   if (amount <= 0.0) return null
 
-                  val balRegex = Regex("(?:current\\s+(?:telebirr\\s+)?balance|available\\s+balance|balance\\s+is|ቀሪ\\s*ሂሳብ)[^0-9]{0,25}([0-9,]+(?:\\.[0-9]{1,2})?)", RegexOption.IGNORE_CASE)
-                  val balance = balRegex.find(text)?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull()
+                  val balMatch = Regex("(?:current\\s+(?:telebirr\\s+)?balance|available\\s+balance|balance\\s+is|ቀሪ\\s*ሂሳብ)[^0-9]{0,25}([0-9,]+(?:\\.[0-9]{1,2})?)", RegexOption.IGNORE_CASE).find(text)
+                  val balance = balMatch?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull()
 
                   var person = ""
-
-                  val bankToTelebirr = Regex(
-                      "\\bfrom\\s+([A-Za-z\\s]+?)\\s+to\\s+([A-Za-z\\u1200-\\u137F][A-Za-z\\u1200-\\u137F\\s.&'-]{2,45}?)(?=\\s+(?:on\\s+\\d|at\\s+\\d|via\\b|with\\b|Ref\\b|Transaction\\b|Your\\b)|\\s*\\(|\\.|,|$)",
-                      RegexOption.IGNORE_CASE
-                  ).find(text)
-                  if (bankToTelebirr != null) {
-                      val srcBank = bankToTelebirr.groupValues[1].trim()
-                          .replace(Regex("Commercial Bank of Ethiopia", RegexOption.IGNORE_CASE), "CBE")
-                          .replace(Regex("Bank of Abyssinia", RegexOption.IGNORE_CASE), "Abyssinia")
-                          .replace(Regex("Awash Bank", RegexOption.IGNORE_CASE), "Awash")
-                          .replace(Regex("Dashen Bank", RegexOption.IGNORE_CASE), "Dashen")
-                      val recipient = bankToTelebirr.groupValues[2].trim()
-                      person = "$recipient (ከ $srcBank)"
+                  val b2t = Regex("\\bfrom\\s+([A-Za-z\\s]+?)\\s+to\\s+([A-Za-z\\u1200-\\u137F][A-Za-z\\u1200-\\u137F\\s.&'-]{2,45}?)(?=\\s+(?:on\\s+\\d|at\\s+\\d|via\\b|with\\b|Ref\\b|Transaction\\b|Your\\b)|\\s*\\(|\\.|,|$)", RegexOption.IGNORE_CASE).find(text)
+                  if (b2t != null) {
+                      val sb = b2t.groupValues[1].trim().replace(Regex("Commercial Bank of Ethiopia", RegexOption.IGNORE_CASE), "CBE")
+                      person = "${b2t.groupValues[2].trim()} (ከ $sb)"
                   }
-
                   if (person.isEmpty()) {
-                      val telebirrToBank = Regex("\\bto\\s+([A-Za-z\\s]+?)\\s*-\\s*[0-9*]+\\s*\\(([^)]+)\\)", RegexOption.IGNORE_CASE).find(text)
-                      if (telebirrToBank != null) {
-                          val targetBank = telebirrToBank.groupValues[1].trim()
-                              .replace(Regex("Commercial Bank of Ethiopia", RegexOption.IGNORE_CASE), "CBE")
-                              .replace(Regex("Bank of Abyssinia", RegexOption.IGNORE_CASE), "Abyssinia")
-                          val holder = telebirrToBank.groupValues[2].trim()
-                          person = "$holder (ወደ $targetBank)"
+                      val t2b = Regex("\\bto\\s+([A-Za-z\\s]+?)\\s*-\\s*[0-9*]+\\s*\\(([^)]+)\\)", RegexOption.IGNORE_CASE).find(text)
+                      if (t2b != null) {
+                          val tb = t2b.groupValues[1].trim().replace(Regex("Commercial Bank of Ethiopia", RegexOption.IGNORE_CASE), "CBE")
+                          person = "${t2b.groupValues[2].trim()} (ወደ $tb)"
                       }
                   }
-
                   if (person.isEmpty()) {
                       val p2p = Regex("\\b(?:to|from|by)\\s+([^(]+?)\\s*\\(((?:\\+?251|0)?[79]\\d{8})\\)", RegexOption.IGNORE_CASE).find(text)
-                      if (p2p != null) {
-                          person = "${p2p.groupValues[1].trim()} (${normalizePhone(p2p.groupValues[2])})"
+                      if (p2p != null) person = "${p2p.groupValues[1].trim()} (${normalizePhone(p2p.groupValues[2])})"
+                  }
+                  if (person.isEmpty()) {
+                      val merch = Regex("\\b(?:paid|payment)[^.]*?\\bto\\s+(.+?)(?:\\s+for\\s+(.+?))?(?:\\s+on\\s+\\d{1,2}[/\\-]|\\s+on\\s+[A-Z][a-z]+|\\.|\\s+Transaction|\\s+Ref|$)", RegexOption.IGNORE_CASE).find(text)
+                      if (merch != null && !merch.groupValues[1].trim().equals("download", true)) {
+                          val p = merch.groupValues[2].trim()
+                          person = if (p.isNotEmpty()) "${merch.groupValues[1].trim()} - $p" else merch.groupValues[1].trim()
                       }
                   }
-
                   if (person.isEmpty()) {
-                      val merchant = Regex("\\b(?:paid|payment)[^.]*?\\bto\\s+(.+?)(?:\\s+for\\s+(.+?))?(?:\\s+on\\s+\\d{1,2}[/\\-]|\\s+on\\s+[A-Z][a-z]+|\\.|\\s+Transaction|\\s+Ref|$)", RegexOption.IGNORE_CASE).find(text)
-                      if (merchant != null) {
-                          val mName = merchant.groupValues[1].trim()
-                          val purpose = merchant.groupValues[2].trim()
-                          if (!mName.equals("download", ignoreCase = true)) {
-                              person = if (purpose.isNotEmpty()) "$mName - $purpose" else mName
-                          }
+                      val bad = Regex("^(your|the|my|account|a/c|etb|birr|download|receipt|click|here)$", RegexOption.IGNORE_CASE)
+                      val pat = if (isIncome) Regex("\\b(?:from|by)\\s+([A-Za-z\\u1200-\\u137F][A-Za-z\\u1200-\\u137F\\s.&'-]{2,45}?)(?=\\s+(?:on\\s+\\d|at\\s+\\d|via\\b|with\\b|Ref\\b|Transaction\\b|Txn\\b|Your\\b|Account\\b|A/C\\b)|\\s*\\(|\\.|,|$)", RegexOption.IGNORE_CASE)
+                      else Regex("\\b(?:transferred\\s+to|to|for)\\s+([A-Za-z\\u1200-\\u137F][A-Za-z\\u1200-\\u137F\\s.&'-]{2,45}?)(?=\\s+(?:on\\s+\\d|at\\s+\\d|via\\b|with\\b|Ref\\b|Transaction\\b|Txn\\b|Your\\b|Account\\b|A/C\\b)|\\s*\\(|\\.|,|$)", RegexOption.IGNORE_CASE)
+                      for (m in pat.findAll(text)) {
+                          val c = m.groupValues[1].trim()
+                          if (c.isNotEmpty() && !bad.matches(c)) { person = c; break }
                       }
                   }
+                  if (person.isEmpty()) person = if (bank == "Telebirr") "የቴሌብር ዝውውር" else "$bank ዝውውር"
 
-                  if (person.isEmpty()) {
-                      val badWords = Regex("^(your|the|my|account|a/c|etb|birr|download|receipt|click|here)$", RegexOption.IGNORE_CASE)
-                      val dirPattern = if (type == TxType.INCOME) {
-                          Regex("\\b(?:from|by)\\s+([A-Za-z\\u1200-\\u137F][A-Za-z\\u1200-\\u137F\\s.&'-]{2,45}?)(?=\\s+(?:on\\s+\\d|at\\s+\\d|via\\b|with\\b|Ref\\b|Transaction\\b|Txn\\b|Your\\b|Account\\b|A/C\\b)|\\s*\\(|\\.|,|$)", RegexOption.IGNORE_CASE)
-                      } else {
-                          Regex("\\b(?:transferred\\s+to|to|for)\\s+([A-Za-z\\u1200-\\u137F][A-Za-z\\u1200-\\u137F\\s.&'-]{2,45}?)(?=\\s+(?:on\\s+\\d|at\\s+\\d|via\\b|with\\b|Ref\\b|Transaction\\b|Txn\\b|Your\\b|Account\\b|A/C\\b)|\\s*\\(|\\.|,|$)", RegexOption.IGNORE_CASE)
-                      }
-                      for (m in dirPattern.findAll(text)) {
-                          val candidate = m.groupValues[1].trim()
-                          if (candidate.isNotEmpty() && !badWords.matches(candidate)) {
-                              person = candidate
-                              break
-                          }
-                      }
-                  }
-
-                  if (person.isEmpty()) {
-                      val amh = Regex("(?:ከ|ለ)\\s*([^\\s,0-9]+(?:\\s[^\\s,0-9]+){0,2})").find(text)
-                      if (amh != null) person = amh.groupValues[1].trim()
-                  }
-
-                  if (person.isEmpty()) {
-                      person = if (bank == "Telebirr") "የቴሌብር ዝውውር" else "$bank ዝውውር"
-                  }
-
-                  val refPatterns = listOf(
+                  var ref = ""
+                  val refPats = listOf(
                       Regex("(?:transaction\\s*(?:number|id|no)|txn\\s*id|ref(?:erence)?(?:\\s*no\\.?)?|receipt\\s*no)[:\\s#is.]*([A-Z0-9]{5,22})", RegexOption.IGNORE_CASE),
                       Regex("\\b(FT\\d{6,14}|(?:DL|DK|BFL)[A-Z0-9]{5,12}|BOA\\d{5,12}|AWB\\d{5,12}|DSH\\d{5,12})\\b", RegexOption.IGNORE_CASE)
                   )
-                  var ref = ""
-                  for (pat in refPatterns) {
-                      val m = pat.find(text)
-                      if (m != null) {
-                          ref = m.groupValues[1].uppercase(Locale.ROOT)
-                          break
-                      }
+                  for (rp in refPats) {
+                      val m = rp.find(text)
+                      if (m != null) { ref = m.groupValues[1].uppercase(Locale.ROOT); break }
                   }
-                  if (ref.isEmpty()) {
-                      ref = "SMS-${kotlin.math.abs(text.take(80).hashCode()).toString(36).uppercase(Locale.ROOT)}"
-                  }
+                  if (ref.isEmpty()) ref = "SMS-${kotlin.math.abs(text.take(80).hashCode()).toString(36).uppercase(Locale.ROOT)}"
 
-                  val dateFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-                  val dateStr = dateFmt.format(Date(smsTimestampMillis))
-
-                  return BankTransaction(
-                      bank = bank,
-                      type = type,
-                      amount = amount,
-                      balance = balance,
-                      person = person,
-                      date = dateStr,
-                      timestamp = smsTimestampMillis,
-                      ref = ref,
-                      rawBody = rawBody
-                  )
+                  val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(tsMillis))
+                  return BankTransaction(bank = bank, isIncome = isIncome, amount = amount, balance = balance, person = person, date = dateStr, timestamp = tsMillis, ref = ref)
               }
           }
 
           class SmsBroadcastReceiver : BroadcastReceiver() {
               override fun onReceive(context: Context, intent: Intent) {
                   if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
-
-                  val messages = Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return
-                  val groupedBySender = mutableMapOf<String, StringBuilder>()
-                  var timestamp = System.currentTimeMillis()
-
-                  for (sms in messages) {
-                      val sender = sms.displayOriginatingAddress ?: "Unknown"
-                      timestamp = sms.timestampMillis
-                      groupedBySender.getOrPut(sender) { StringBuilder() }.append(sms.displayMessageBody ?: "")
+                  val msgs = Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return
+                  val grouped = mutableMapOf<String, StringBuilder>()
+                  var ts = System.currentTimeMillis()
+                  for (sms in msgs) {
+                      val s = sms.displayOriginatingAddress ?: "Unknown"
+                      ts = sms.timestampMillis
+                      grouped.getOrPut(s) { StringBuilder() }.append(sms.displayMessageBody ?: "")
                   }
-
-                  val parsedTransactions = groupedBySender.mapNotNull { (sender, bodyBuilder) ->
-                      EthiopianBankSmsParser.parse(bodyBuilder.toString(), sender, timestamp)
-                  }
-
-                  if (parsedTransactions.isNotEmpty()) {
-                      TransactionRepository.insertDeduplicated(context.applicationContext, parsedTransactions, emitLive = true)
+                  val list = grouped.mapNotNull { (s, b) -> EthiopianSmsParser.parse(b.toString(), s, ts) }
+                  if (list.isNotEmpty()) {
+                      TransactionStore.insertDeduplicated(context.applicationContext, list)
+                      context.sendBroadcast(Intent("com.birrflow.app.SMS_UPDATED"))
                   }
               }
           }
 
-          object SmsInboxScanner {
-              suspend fun scanFullInbox(context: Context): Int = withContext(Dispatchers.IO) {
-                  val foundList = mutableListOf<BankTransaction>()
-                  val uri = Uri.parse("content://sms/inbox")
-                  val projection = arrayOf("address", "body", "date")
+          class MainActivity : Activity() {
+              private lateinit var balanceTv: TextView
+              private lateinit var incomeTv: TextView
+              private lateinit var expenseTv: TextView
+              private lateinit var bankCardsContainer: LinearLayout
+              private lateinit var listContainer: LinearLayout
+              private lateinit var statusTv: TextView
+              private var selectedBank = "ALL"
+              private var searchQuery = ""
+              private var hideBalance = false
 
-                  context.contentResolver.query(uri, projection, null, null, "date DESC")?.use { cursor ->
-                      val idxAddr = cursor.getColumnIndexOrThrow("address")
-                      val idxBody = cursor.getColumnIndexOrThrow("body")
-                      val idxDate = cursor.getColumnIndexOrThrow("date")
+              private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
-                      while (cursor.moveToNext()) {
-                          val addr = cursor.getString(idxAddr) ?: ""
-                          val body = cursor.getString(idxBody) ?: ""
-                          val dateMillis = cursor.getLong(idxDate)
-
-                          val tx = EthiopianBankSmsParser.parse(body, addr, dateMillis)
-                          if (tx != null) {
-                              foundList.add(tx)
-                          }
-                      }
+              private fun roundedBg(colorHex: String, radiusDp: Int): GradientDrawable {
+                  return GradientDrawable().apply {
+                      setColor(Color.parseColor(colorHex))
+                      cornerRadius = dp(radiusDp).toFloat()
                   }
-                  TransactionRepository.insertDeduplicated(context, foundList, emitLive = false)
               }
-          }
 
-          class MainActivity : ComponentActivity() {
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
-                  setContent {
-                      MaterialTheme(
-                          colorScheme = lightColorScheme(
-                              primary = Color(0xFF059669),
-                              secondary = Color(0xFF0F172A),
-                              background = Color(0xFFF1F5F9),
-                              surface = Color.White
-                          )
-                      ) {
-                          BirrFlowMobileApp()
+
+                  val root = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setBackgroundColor(Color.parseColor("#F1F5F9"))
+                  }
+
+                  // Top Bar
+                  val topBar = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      setBackgroundColor(Color.WHITE)
+                      setPadding(dp(16), dp(14), dp(16), dp(14))
+                      gravity = Gravity.CENTER_VERTICAL
+                  }
+                  val titleCol = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                  }
+                  titleCol.addView(TextView(this).apply {
+                      text = "Birr Flow (ቢር ፍሎው)"
+                      textSize = 19f
+                      setTypeface(null, Typeface.BOLD)
+                      setTextColor(Color.parseColor("#0F172A"))
+                  })
+                  titleCol.addView(TextView(this).apply {
+                      text = "አውቶማቲክ የባንክ SMS መቆጣጠሪያ"
+                      textSize = 11f
+                      setTextColor(Color.parseColor("#64748B"))
+                  })
+                  topBar.addView(titleCol)
+
+                  val syncBtn = Button(this).apply {
+                      text = "🔄 Sync SMS"
+                      textSize = 12f
+                      setTextColor(Color.WHITE)
+                      background = roundedBg("#059669", 12)
+                      setPadding(dp(12), dp(6), dp(12), dp(6))
+                      setOnClickListener { checkPermAndSync() }
+                  }
+                  topBar.addView(syncBtn)
+                  root.addView(topBar)
+
+                  val scroll = ScrollView(this).apply {
+                      layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+                  }
+                  val content = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(dp(16), dp(14), dp(16), dp(24))
+                  }
+
+                  statusTv = TextView(this).apply {
+                      textSize = 12f
+                      setTextColor(Color.parseColor("#065F46"))
+                      background = roundedBg("#D1FAE5", 10)
+                      setPadding(dp(12), dp(8), dp(12), dp(8))
+                      visibility = View.GONE
+                  }
+                  content.addView(statusTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                      bottomMargin = dp(12)
+                  })
+
+                  // Hero Balance Card
+                  val heroCard = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      background = roundedBg("#064E3B", 20)
+                      setPadding(dp(18), dp(18), dp(18), dp(18))
+                  }
+                  val heroHeader = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      gravity = Gravity.CENTER_VERTICAL
+                  }
+                  heroHeader.addView(TextView(this).apply {
+                      text = "ጠቅላላ ቀሪ ሂሳብ (Total Balance)"
+                      textSize = 12f
+                      setTextColor(Color.parseColor("#A7F3D0"))
+                      layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                  })
+                  val eyeBtn = TextView(this).apply {
+                      text = "👁 ደብቅ/አሳይ"
+                      textSize = 11f
+                      setTextColor(Color.WHITE)
+                      setPadding(dp(8), dp(4), dp(8), dp(4))
+                      background = roundedBg("#047857", 8)
+                      setOnClickListener {
+                          hideBalance = !hideBalance
+                          refreshUI()
                       }
                   }
-              }
-          }
+                  heroHeader.addView(eyeBtn)
+                  heroCard.addView(heroHeader)
 
-          @OptIn(ExperimentalMaterial3Api::class)
-          @Composable
-          fun BirrFlowMobileApp() {
-              val context = LocalContext.current
-              val scope = rememberCoroutineScope()
-
-              var transactions by remember { mutableStateOf(TransactionRepository.loadAll(context)) }
-              var selectedTab by remember { mutableIntStateOf(0) }
-              var searchQuery by remember { mutableStateOf("") }
-              var selectedBankFilter by remember { mutableStateOf("ALL") }
-              var hideBalance by remember { mutableStateOf(false) }
-              var isScanning by remember { mutableStateOf(false) }
-              var statusMessage by remember { mutableStateOf<String?>(null) }
-
-              var hasSmsPermission by remember {
-                  mutableStateOf(
-                      ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED &&
-                      ContextCompat.checkSelfPermission(context, Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
-                  )
-              }
-
-              val triggerAutoSync: () -> Unit = {
-                  scope.launch {
-                      isScanning = true
-                      val newlyAdded = SmsInboxScanner.scanFullInbox(context)
-                      transactions = TransactionRepository.loadAll(context)
-                      isScanning = false
-                      statusMessage = if (newlyAdded > 0) {
-                          "$newlyAdded አዳዲስ የባንክ ዝውውሮች በራስ-ሰር ተመዝግበዋል!"
-                      } else {
-                          "ሁሉም የባንክ መልዕክቶች ተዘምነዋል (አዲስ የለም)"
-                      }
+                  balanceTv = TextView(this).apply {
+                      text = "0.00 ETB"
+                      textSize = 26f
+                      setTypeface(null, Typeface.BOLD)
+                      setTextColor(Color.WHITE)
+                      setPadding(0, dp(6), 0, dp(12))
                   }
+                  heroCard.addView(balanceTv)
+
+                  val statsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                  incomeTv = TextView(this).apply {
+                      text = "ገቢ: +0 ETB"
+                      textSize = 13f
+                      setTypeface(null, Typeface.BOLD)
+                      setTextColor(Color.parseColor("#6EE7B7"))
+                      layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                  }
+                  expenseTv = TextView(this).apply {
+                      text = "ወጪ: -0 ETB"
+                      textSize = 13f
+                      setTypeface(null, Typeface.BOLD)
+                      setTextColor(Color.parseColor("#FDA4AF"))
+                      layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                  }
+                  statsRow.addView(incomeTv)
+                  statsRow.addView(expenseTv)
+                  heroCard.addView(statsRow)
+
+                  content.addView(heroCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                      bottomMargin = dp(14)
+                  })
+
+                  // Bank Cards Horizontal Scroll
+                  content.addView(TextView(this).apply {
+                      text = "የባንክ አካውንቶች (ለማጣራት ይንኩ)"
+                      textSize = 14f
+                      setTypeface(null, Typeface.BOLD)
+                      setTextColor(Color.parseColor("#1E293B"))
+                      setPadding(0, 0, 0, dp(8))
+                  })
+                  val hScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+                  bankCardsContainer = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                  hScroll.addView(bankCardsContainer)
+                  content.addView(hScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                      bottomMargin = dp(14)
+                  })
+
+                  // Search Box
+                  val searchBox = EditText(this).apply {
+                      hint = "🔍 ፈልግ፡ በሰው ስም፣ ስልክ፣ Ref ID..."
+                      textSize = 13f
+                      background = roundedBg("#FFFFFF", 14)
+                      setPadding(dp(14), dp(10), dp(14), dp(10))
+                      addTextChangedListener(object : TextWatcher {
+                          override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                          override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                              searchQuery = s?.toString() ?: ""
+                              refreshUI()
+                          }
+                          override fun afterTextChanged(s: Editable?) {}
+                      })
+                  }
+                  content.addView(searchBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                      bottomMargin = dp(12)
+                  })
+
+                  // Transactions List
+                  listContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                  content.addView(listContainer)
+
+                  scroll.addView(content)
+                  root.addView(scroll)
+                  setContentView(root)
+
+                  checkPermAndSync()
               }
 
-              val permissionLauncher = rememberLauncherForActivityResult(
-                  ActivityResultContracts.RequestMultiplePermissions()
-              ) { perms ->
-                  val granted = perms[Manifest.permission.READ_SMS] == true
-                  hasSmsPermission = granted
-                  if (granted) {
-                      triggerAutoSync()
+              private fun checkPermAndSync() {
+                  val readOk = checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
+                  val recOk = checkSelfPermission(Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
+                  if (!readOk || !recOk) {
+                      requestPermissions(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS), 101)
                   } else {
-                      statusMessage = "SMS ለማንበብ ፈቃድ ያስፈልጋል"
+                      scanInboxNow()
                   }
               }
 
-              LaunchedEffect(hasSmsPermission) {
-                  if (hasSmsPermission) {
-                      triggerAutoSync()
-                  }
-                  TransactionRepository.newSmsEvent.collect {
-                      transactions = TransactionRepository.loadAll(context)
-                      statusMessage = "አዲስ ዝውውር ገብቷል: ${it.bank} (${it.person})"
+              override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+                  super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+                  if (requestCode == 101 && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                      scanInboxNow()
+                  } else {
+                      showStatus("የባንክ SMS ለማንበብ እባክዎ ፈቃድ ይስጡ (Allow SMS)")
                   }
               }
 
-              Scaffold(
-                  topBar = {
-                      TopAppBar(
-                          title = {
-                              Column {
-                                  Row(verticalAlignment = Alignment.CenterVertically) {
-                                      Text("Birr Flow", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
-                                      Spacer(Modifier.width(8.dp))
-                                      Surface(
-                                          color = Color(0xFFD1FAE5),
-                                          shape = RoundedCornerShape(50)
-                                      ) {
-                                          Text(
-                                              "Auto-SMS",
-                                              color = Color(0xFF065F46),
-                                              fontSize = 11.sp,
-                                              fontWeight = FontWeight.Bold,
-                                              modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                          )
+              private fun scanInboxNow() {
+                  val found = mutableListOf<BankTransaction>()
+                  try {
+                      contentResolver.query(Uri.parse("content://sms/inbox"), arrayOf("address", "body", "date"), null, null, "date DESC")?.use { c ->
+                          val iAddr = c.getColumnIndexOrThrow("address")
+                          val iBody = c.getColumnIndexOrThrow("body")
+                          val iDate = c.getColumnIndexOrThrow("date")
+                          while (c.moveToNext()) {
+                              val tx = EthiopianSmsParser.parse(c.getString(iBody) ?: "", c.getString(iAddr) ?: "", c.getLong(iDate))
+                              if (tx != null) found.add(tx)
+                          }
+                      }
+                  } catch (e: Exception) {
+                      e.printStackTrace()
+                  }
+                  val added = TransactionStore.insertDeduplicated(this, found)
+                  showStatus(if (added > 0) "$added አዳዲስ የባንክ ዝውውሮች በራስ-ሰር ተመዝግበዋል!" else "ሁሉም የባንክ SMS ተዘምነዋል")
+                  refreshUI()
+              }
+
+              private fun showStatus(msg: String) {
+                  statusTv.text = msg
+                  statusTv.visibility = View.VISIBLE
+              }
+
+              private fun fmt(v: Double): String {
+                  val nf = NumberFormat.getNumberInstance(Locale.US).apply {
+                      minimumFractionDigits = 2
+                      maximumFractionDigits = 2
+                  }
+                  return "${nf.format(v)} ETB"
+              }
+
+              private fun refreshUI() {
+                  val all = TransactionStore.loadAll(this)
+                  val totalInc = all.filter { it.isIncome }.sumOf { it.amount }
+                  val totalExp = all.filter { !it.isIncome }.sumOf { it.amount }
+
+                  val bankBals = mutableMapOf<String, Double>()
+                  all.sortedBy { it.timestamp }.forEach { tx ->
+                      bankBals[tx.bank] = tx.balance ?: ((bankBals[tx.bank] ?: 0.0) + if (tx.isIncome) tx.amount else -tx.amount)
+                  }
+                  val totalBal = bankBals.values.sum()
+
+                  balanceTv.text = if (hideBalance) "•••••• ETB" else fmt(totalBal)
+                  incomeTv.text = if (hideBalance) "ገቢ: ••••" else "ገቢ: +${fmt(totalInc)}"
+                  expenseTv.text = if (hideBalance) "ወጪ: ••••" else "ወጪ: -${fmt(totalExp)}"
+
+                  // Render Bank Chips/Cards
+                  bankCardsContainer.removeAllViews()
+                  val allChip = TextView(this).apply {
+                      text = "ሁሉም (${all.size})"
+                      textSize = 12f
+                      setTypeface(null, Typeface.BOLD)
+                      setTextColor(if (selectedBank == "ALL") Color.WHITE else Color.parseColor("#1E293B"))
+                      background = roundedBg(if (selectedBank == "ALL") "#059669" else "#FFFFFF", 14)
+                      setPadding(dp(14), dp(12), dp(14), dp(12))
+                      setOnClickListener { selectedBank = "ALL"; refreshUI() }
+                  }
+                  bankCardsContainer.addView(allChip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                      rightMargin = dp(8)
+                  })
+
+                  bankBals.forEach { (bank, bal) ->
+                      val isSel = selectedBank.equals(bank, true)
+                      val card = LinearLayout(this).apply {
+                          orientation = LinearLayout.VERTICAL
+                          background = roundedBg(if (isSel) "#0F172A" else "#FFFFFF", 14)
+                          setPadding(dp(14), dp(10), dp(14), dp(10))
+                          setOnClickListener { selectedBank = bank; refreshUI() }
+                      }
+                      card.addView(TextView(this).apply {
+                          text = bank
+                          textSize = 12f
+                          setTypeface(null, Typeface.BOLD)
+                          setTextColor(if (isSel) Color.parseColor("#6EE7B7") else Color.parseColor("#059669"))
+                      })
+                      card.addView(TextView(this).apply {
+                          text = if (hideBalance) "••••" else fmt(bal)
+                          textSize = 13f
+                          setTypeface(null, Typeface.BOLD)
+                          setTextColor(if (isSel) Color.WHITE else Color.parseColor("#0F172A"))
+                      })
+                      bankCardsContainer.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                          rightMargin = dp(8)
+                      })
+                  }
+
+                  // Render Filtered Transactions
+                  listContainer.removeAllViews()
+                  val q = searchQuery.trim().lowercase(Locale.ROOT)
+                  val filtered = all.filter { tx ->
+                      (selectedBank == "ALL" || tx.bank.equals(selectedBank, true)) &&
+                      (q.isEmpty() || tx.person.lowercase(Locale.ROOT).contains(q) || tx.ref.lowercase(Locale.ROOT).contains(q) || tx.amount.toString().contains(q))
+                  }
+
+                  if (filtered.isEmpty()) {
+                      listContainer.addView(TextView(this).apply {
+                          text = "ምንም የባንክ ዝውውር አልተገኘም። ከላይ ያለውን Sync SMS ይጫኑ።"
+                          textSize = 13f
+                          setTextColor(Color.GRAY)
+                          setPadding(dp(12), dp(24), dp(12), dp(24))
+                          gravity = Gravity.CENTER
+                      })
+                      return
+                  }
+
+                  for (tx in filtered) {
+                      val row = LinearLayout(this).apply {
+                          orientation = LinearLayout.VERTICAL
+                          background = roundedBg("#FFFFFF", 14)
+                          setPadding(dp(14), dp(12), dp(14), dp(12))
+                          setOnClickListener {
+                              AlertDialog.Builder(this@MainActivity)
+                                  .setTitle("${tx.bank} - ${tx.person}")
+                                  .setItems(CATEGORIES) { _, which ->
+                                      val updated = TransactionStore.loadAll(this@MainActivity).map {
+                                          if (it.id == tx.id) it.copy(category = CATEGORIES[which]) else it
                                       }
+                                      TransactionStore.saveAll(this@MainActivity, updated)
+                                      refreshUI()
                                   }
-                                  Text("የኢትዮጵያ ባንኮች SMS መቆጣጠሪያ", fontSize = 11.sp, color = Color.Gray)
-                              }
-                          },
-                          actions = {
-                              IconButton(
-                                  onClick = {
-                                      if (hasSmsPermission) triggerAutoSync()
-                                      else permissionLauncher.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS))
+                                  .setNegativeButton("አጥፋ (Delete)") { _, _ ->
+                                      val updated = TransactionStore.loadAll(this@MainActivity).filterNot { it.id == tx.id }
+                                      TransactionStore.saveAll(this@MainActivity, updated)
+                                      refreshUI()
                                   }
-                              ) {
-                                  if (isScanning) {
-                                      CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                                  } else {
-                                      Icon(Icons.Default.Sync, contentDescription = "Sync SMS", tint = Color(0xFF059669))
-                                  }
-                              }
-                          },
-                          colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White)
-                      )
-                  },
-                  bottomBar = {
-                      NavigationBar(containerColor = Color.White) {
-                          NavigationBarItem(
-                              selected = selectedTab == 0,
-                              onClick = { selectedTab = 0 },
-                              icon = { Icon(Icons.Default.Home, contentDescription = "Home") },
-                              label = { Text("ዋና ገጽ", fontSize = 11.sp) }
-                          )
-                          NavigationBarItem(
-                              selected = selectedTab == 1,
-                              onClick = { selectedTab = 1 },
-                              icon = { Icon(Icons.Default.List, contentDescription = "Ledger") },
-                              label = { Text("ዝውውሮች", fontSize = 11.sp) }
-                          )
-                      }
-                  }
-              ) { innerPadding ->
-                  Column(
-                      modifier = Modifier
-                          .fillMaxSize()
-                          .padding(innerPadding)
-                          .background(Color(0xFFF1F5F9))
-                  ) {
-                      if (!hasSmsPermission) {
-                          Card(
-                              modifier = Modifier
-                                  .fillMaxWidth()
-                                  .padding(16.dp),
-                              colors = CardDefaults.cardColors(containerColor = Color(0xFF064E3B)),
-                              shape = RoundedCornerShape(20.dp)
-                          ) {
-                              Column(Modifier.padding(16.dp)) {
-                                  Text(
-                                      "የባንክ SMS በራስ-ሰር እንዲነበብ ይፍቀዱ",
-                                      color = Color.White,
-                                      fontWeight = FontWeight.Bold,
-                                      fontSize = 15.sp
-                                  )
-                                  Spacer(Modifier.height(4.dp))
-                                  Text(
-                                      "መተግበሪያው የCBE፣ ቴሌብር፣ አቢሲኒያ፣ አዋሽ እና ዳሽን መልዕክቶችን በራስ-ሰር አንብቦ እንዲያደራጅ የSMS ፈቃድ ይስጡ።",
-                                      color = Color(0xFFA7F3D0),
-                                      fontSize = 12.sp
-                                  )
-                                  Spacer(Modifier.height(12.dp))
-                                  Button(
-                                      onClick = {
-                                          permissionLauncher.launch(
-                                              arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS)
-                                          )
-                                      },
-                                      colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
-                                      shape = RoundedCornerShape(12.dp)
-                                  ) {
-                                      Icon(Icons.Default.LockOpen, contentDescription = null, modifier = Modifier.size(16.dp))
-                                      Spacer(Modifier.width(6.dp))
-                                      Text("ፈቃድ ስጥና አስነሳ (Grant & Sync)", fontWeight = FontWeight.Bold)
-                                  }
-                              }
+                                  .show()
                           }
                       }
 
-                      statusMessage?.let { msg ->
-                          Surface(
-                              color = Color(0xFFECFDF5),
-                              modifier = Modifier
-                                  .fillMaxWidth()
-                                  .padding(horizontal = 16.dp, vertical = 6.dp),
-                              shape = RoundedCornerShape(12.dp)
-                          ) {
-                              Row(
-                                  modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                  verticalAlignment = Alignment.CenterVertically,
-                                  horizontalArrangement = Arrangement.SpaceBetween
-                              ) {
-                                  Text(msg, color = Color(0xFF065F46), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                                  IconButton(onClick = { statusMessage = null }, modifier = Modifier.size(20.dp)) {
-                                      Icon(Icons.Default.Close, contentDescription = "Close", tint = Color(0xFF065F46), modifier = Modifier.size(14.dp))
-                                  }
-                              }
-                          }
-                      }
+                      val topLine = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                      topLine.addView(TextView(this).apply {
+                          text = tx.person
+                          textSize = 14f
+                          setTypeface(null, Typeface.BOLD)
+                          setTextColor(Color.parseColor("#0F172A"))
+                          layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                      })
+                      topLine.addView(TextView(this).apply {
+                          text = if (hideBalance) "••••" else "${if (tx.isIncome) "+" else "-"}${fmt(tx.amount)}"
+                          textSize = 14f
+                          setTypeface(null, Typeface.BOLD)
+                          setTextColor(if (tx.isIncome) Color.parseColor("#059669") else Color.parseColor("#E11D48"))
+                      })
+                      row.addView(topLine)
 
-                      if (selectedTab == 0) {
-                          DashboardScreen(
-                              transactions = transactions,
-                              hideBalance = hideBalance,
-                              onToggleHide = { hideBalance = !hideBalance },
-                              onSelectBank = { bank ->
-                                  selectedBankFilter = bank
-                                  selectedTab = 1
-                              },
-                              onSeeAll = {
-                                  selectedBankFilter = "ALL"
-                                  selectedTab = 1
-                              }
-                          )
-                      } else {
-                          LedgerScreen(
-                              transactions = transactions,
-                              searchQuery = searchQuery,
-                              onSearchChange = { searchQuery = it },
-                              selectedBank = selectedBankFilter,
-                              onBankChange = { selectedBankFilter = it },
-                              onCategoryChange = { txId, newCat ->
-                                  TransactionRepository.updateCategory(context, txId, newCat)
-                                  transactions = TransactionRepository.loadAll(context)
-                              },
-                              onDelete = { txId ->
-                                  TransactionRepository.deleteTransaction(context, txId)
-                                  transactions = TransactionRepository.loadAll(context)
-                              }
-                          )
+                      val subLine = LinearLayout(this).apply {
+                          orientation = LinearLayout.HORIZONTAL
+                          setPadding(0, dp(4), 0, 0)
                       }
+                      subLine.addView(TextView(this).apply {
+                          text = "${tx.bank} • ${tx.date} • ${tx.category.substringBefore(" (")}"
+                          textSize = 11f
+                          setTextColor(Color.parseColor("#64748B"))
+                          layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                      })
+                      if (tx.balance != null && !hideBalance) {
+                          subLine.addView(TextView(this).apply {
+                              text = "ቀሪ: ${fmt(tx.balance)}"
+                              textSize = 11f
+                              setTextColor(Color.parseColor("#475569"))
+                          })
+                      }
+                      row.addView(subLine)
+
+                      listContainer.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                          bottomMargin = dp(8)
+                      })
                   }
               }
-          }
-
-          @Composable
-          fun DashboardScreen(
-              transactions: List<BankTransaction>,
-              hideBalance: Boolean,
-              onToggleHide: () -> Unit,
-              onSelectBank: (String) -> Unit,
-              onSeeAll: () -> Unit
-          ) {
-              val totalIncome = transactions.filter { it.type == TxType.INCOME }.sumOf { it.amount }
-              val totalExpense = transactions.filter { it.type == TxType.EXPENSE }.sumOf { it.amount }
-
-              val bankBalances = remember(transactions) {
-                  val map = mutableMapOf<String, Double>()
-                  transactions.sortedBy { it.timestamp }.forEach { tx ->
-                      if (tx.balance != null) {
-                          map[tx.bank] = tx.balance
-                      } else {
-                          map[tx.bank] = (map[tx.bank] ?: 0.0) + (if (tx.type == TxType.INCOME) tx.amount else -tx.amount)
-                      }
-                  }
-                  map
-              }
-              val totalBalance = bankBalances.values.sum()
-
-              LazyColumn(
-                  contentPadding = PaddingValues(16.dp),
-                  verticalArrangement = Arrangement.spacedBy(16.dp)
-              ) {
-                  item {
-                      Box(
-                          modifier = Modifier
-                              .fillMaxWidth()
-                              .clip(RoundedCornerShape(24.dp))
-                              .background(
-                                  Brush.linearGradient(
-                                      listOf(Color(0xFF0F172A), Color(0xFF064E3B))
-                                  )
-                              )
-                              .padding(20.dp)
-                      ) {
-                          Column {
-                              Row(
-                                  modifier = Modifier.fillMaxWidth(),
-                                  horizontalArrangement = Arrangement.SpaceBetween,
-                                  verticalAlignment = Alignment.CenterVertically
-                              ) {
-                                  Text("ጠቅላላ ቀሪ ሂሳብ (Total Balance)", color = Color(0xFFCBD5E1), fontSize = 12.sp)
-                                  IconButton(onClick = onToggleHide, modifier = Modifier.size(28.dp)) {
-                                      Icon(
-                                          if (hideBalance) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                          contentDescription = "Toggle Balance",
-                                          tint = Color.White
-                                      )
-                                  }
-                              }
-                              Text(
-                                  text = if (hideBalance) "•••••• ETB" else formatEtb(totalBalance),
-                                  color = Color.White,
-                                  fontSize = 28.sp,
-                                  fontWeight = FontWeight.ExtraBold
-                              )
-                              Text("በ ${bankBalances.size} ባንኮች ውስጥ የተጠቃለለ", color = Color(0xFF6EE7B7), fontSize = 12.sp)
-
-                              Spacer(Modifier.height(16.dp))
-                              Divider(color = Color.White.copy(alpha = 0.12f))
-                              Spacer(Modifier.height(12.dp))
-
-                              Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                  Column {
-                                      Text("ጠቅላላ ገቢ", color = Color(0xFF6EE7B7), fontSize = 11.sp)
-                                      Text(
-                                          if (hideBalance) "••••" else "+${formatCompactEtb(totalIncome)}",
-                                          color = Color.White,
-                                          fontWeight = FontWeight.Bold,
-                                          fontSize = 14.sp
-                                      )
-                                  }
-                                  Column {
-                                      Text("ጠቅላላ ወጪ", color = Color(0xFFFDA4AF), fontSize = 11.sp)
-                                      Text(
-                                          if (hideBalance) "••••" else "-${formatCompactEtb(totalExpense)}",
-                                          color = Color.White,
-                                          fontWeight = FontWeight.Bold,
-                                          fontSize = 14.sp
-                                      )
-                                  }
-                                  Column {
-                                      val net = totalIncome - totalExpense
-                                      Text("የተጣራ", color = Color(0xFF7DD3FC), fontSize = 11.sp)
-                                      Text(
-                                          if (hideBalance) "••••" else formatCompactEtb(net),
-                                          color = Color.White,
-                                          fontWeight = FontWeight.Bold,
-                                          fontSize = 14.sp
-                                      )
-                                  }
-                              }
-                          }
-                      }
-                  }
-
-                  item {
-                      Text("የባንክ አካውንቶች (Accounts)", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = Color(0xFF1E293B))
-                      Spacer(Modifier.height(8.dp))
-                      if (bankBalances.isEmpty()) {
-                          Surface(shape = RoundedCornerShape(16.dp), color = Color.White, modifier = Modifier.fillMaxWidth()) {
-                              Text(
-                                  "እስካሁን ምንም የባንክ መረጃ የለም። ከላይ ያለውን የ Sync ቁልፍ ይጫኑ።",
-                                  modifier = Modifier.padding(16.dp),
-                                  fontSize = 12.sp,
-                                  color = Color.Gray
-                              )
-                          }
-                      } else {
-                          LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                              items(bankBalances.entries.toList()) { (bank, bal) ->
-                                  val cardColors = when (bank) {
-                                      "CBE" -> listOf(Color(0xFF581C87), Color(0xFF312E81))
-                                      "Telebirr" -> listOf(Color(0xFF0284C7), Color(0xFF059669))
-                                      "Abyssinia" -> listOf(Color(0xFFD97706), Color(0xFFB45309))
-                                      "Awash" -> listOf(Color(0xFF1E40AF), Color(0xFFEA580C))
-                                      "Dashen" -> listOf(Color(0xFF172554), Color(0xFF1E3A8A))
-                                      else -> listOf(Color(0xFF334155), Color(0xFF1E293B))
-                                  }
-                                  Box(
-                                      modifier = Modifier
-                                          .width(195.dp)
-                                          .clip(RoundedCornerShape(20.dp))
-                                          .background(Brush.linearGradient(cardColors))
-                                          .clickable { onSelectBank(bank) }
-                                          .padding(16.dp)
-                                  ) {
-                                      Column {
-                                          Text(bank, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
-                                          Spacer(Modifier.height(8.dp))
-                                          Text(
-                                              if (hideBalance) "••••••" else formatEtb(bal),
-                                              color = Color.White,
-                                              fontWeight = FontWeight.Bold,
-                                              fontSize = 16.sp
-                                          )
-                                          Spacer(Modifier.height(4.dp))
-                                          Text("ዝርዝር ይመልከቱ →", color = Color.White.copy(alpha = 0.8f), fontSize = 11.sp)
-                                      }
-                                  }
-                              }
-                          }
-                      }
-                  }
-
-                  item {
-                      Row(
-                          modifier = Modifier.fillMaxWidth(),
-                          horizontalArrangement = Arrangement.SpaceBetween,
-                          verticalAlignment = Alignment.CenterVertically
-                      ) {
-                          Text("የቅርብ ጊዜ ዝውውሮች", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = Color(0xFF1E293B))
-                          TextButton(onClick = onSeeAll) {
-                              Text("ሁሉንም →", color = Color(0xFF059669), fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                          }
-                      }
-                  }
-
-                  items(transactions.take(8), key = { it.id }) { tx ->
-                      TransactionCardItem(tx = tx, hideBalance = hideBalance)
-                  }
-              }
-          }
-
-          @Composable
-          fun LedgerScreen(
-              transactions: List<BankTransaction>,
-              searchQuery: String,
-              onSearchChange: (String) -> Unit,
-              selectedBank: String,
-              onBankChange: (String) -> Unit,
-              onCategoryChange: (String, String) -> Unit,
-              onDelete: (String) -> Unit
-          ) {
-              val banks = listOf("ALL", "CBE", "Telebirr", "Abyssinia", "Awash", "Dashen", "Coop")
-              val filtered = remember(transactions, searchQuery, selectedBank) {
-                  transactions.filter { tx ->
-                      val matchBank = selectedBank == "ALL" || tx.bank.equals(selectedBank, ignoreCase = true)
-                      val q = searchQuery.trim().lowercase(Locale.ROOT)
-                      val matchQuery = q.isEmpty() ||
-                          tx.person.lowercase(Locale.ROOT).contains(q) ||
-                          tx.ref.lowercase(Locale.ROOT).contains(q) ||
-                          tx.amount.toString().contains(q)
-                      matchBank && matchQuery
-                  }
-              }
-
-              Column(modifier = Modifier.fillMaxSize()) {
-                  OutlinedTextField(
-                      value = searchQuery,
-                      onValueChange = onSearchChange,
-                      modifier = Modifier
-                          .fillMaxWidth()
-                          .padding(horizontal = 16.dp, vertical = 8.dp),
-                      placeholder = { Text("ፈልግ፡ በሰው ስም፣ ስልክ፣ Ref ID...", fontSize = 13.sp) },
-                      leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                      trailingIcon = {
-                          if (searchQuery.isNotEmpty()) {
-                              IconButton(onClick = { onSearchChange("") }) {
-                                  Icon(Icons.Default.Clear, contentDescription = "Clear")
-                              }
-                          }
-                      },
-                      shape = RoundedCornerShape(16.dp),
-                      singleLine = true,
-                      colors = OutlinedTextFieldDefaults.colors(
-                          unfocusedContainerColor = Color.White,
-                          focusedContainerColor = Color.White
-                      )
-                  )
-
-                  LazyRow(
-                      contentPadding = PaddingValues(horizontal = 16.dp),
-                      horizontalArrangement = Arrangement.spacedBy(8.dp)
-                  ) {
-                      items(banks) { bank ->
-                          FilterChip(
-                              selected = selectedBank == bank,
-                              onClick = { onBankChange(bank) },
-                              label = { Text(if (bank == "ALL") "ሁሉም" else bank, fontSize = 12.sp) }
-                          )
-                      }
-                  }
-
-                  Text(
-                      "${filtered.size} ዝውውሮች ተገኝተዋል",
-                      modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                      fontSize = 12.sp,
-                      color = Color.Gray
-                  )
-
-                  LazyColumn(
-                      contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                      verticalArrangement = Arrangement.spacedBy(10.dp)
-                  ) {
-                      items(filtered, key = { it.id }) { tx ->
-                          TransactionCardItem(
-                              tx = tx,
-                              hideBalance = false,
-                              showActions = true,
-                              onCategoryChange = { newCat -> onCategoryChange(tx.id, newCat) },
-                              onDelete = { onDelete(tx.id) }
-                          )
-                      }
-                  }
-              }
-          }
-
-          @Composable
-          fun TransactionCardItem(
-              tx: BankTransaction,
-              hideBalance: Boolean,
-              showActions: Boolean = false,
-              onCategoryChange: ((String) -> Unit)? = null,
-              onDelete: (() -> Unit)? = null
-          ) {
-              val isIncome = tx.type == TxType.INCOME
-              var expandedCatMenu by remember { mutableStateOf(false) }
-
-              Surface(
-                  shape = RoundedCornerShape(18.dp),
-                  color = Color.White,
-                  shadowElevation = 1.dp,
-                  modifier = Modifier.fillMaxWidth()
-              ) {
-                  Column(modifier = Modifier.padding(14.dp)) {
-                      Row(
-                          verticalAlignment = Alignment.CenterVertically,
-                          horizontalArrangement = Arrangement.SpaceBetween,
-                          modifier = Modifier.fillMaxWidth()
-                      ) {
-                          Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                              Box(
-                                  contentAlignment = Alignment.Center,
-                                  modifier = Modifier
-                                      .size(42.dp)
-                                      .clip(RoundedCornerShape(14.dp))
-                                      .background(if (isIncome) Color(0xFFD1FAE5) else Color(0xFFFFE4E6))
-                              ) {
-                                  Text(
-                                      text = tx.person.firstOrNull()?.uppercase() ?: "B",
-                                      color = if (isIncome) Color(0xFF047857) else Color(0xFFBE123C),
-                                      fontWeight = FontWeight.ExtraBold,
-                                      fontSize = 16.sp
-                                  )
-                              }
-                              Spacer(Modifier.width(12.dp))
-                              Column(modifier = Modifier.weight(1f)) {
-                                  Text(
-                                      text = tx.person,
-                                      fontWeight = FontWeight.Bold,
-                                      fontSize = 14.sp,
-                                      maxLines = 1,
-                                      overflow = TextOverflow.Ellipsis
-                                  )
-                                  Text(
-                                      text = "${tx.bank} • ${tx.date} • ${tx.ref}",
-                                      fontSize = 11.sp,
-                                      color = Color.Gray,
-                                      maxLines = 1,
-                                      overflow = TextOverflow.Ellipsis
-                                  )
-                              }
-                          }
-
-                          Spacer(Modifier.width(8.dp))
-
-                          Column(horizontalAlignment = Alignment.End) {
-                              Text(
-                                  text = if (hideBalance) "••••" else "${if (isIncome) "+" else "-"}${formatCompactEtb(tx.amount)}",
-                                  color = if (isIncome) Color(0xFF059669) else Color(0xFFE11D48),
-                                  fontWeight = FontWeight.ExtraBold,
-                                  fontSize = 14.sp
-                              )
-                              if (tx.balance != null && !hideBalance) {
-                                  Text(
-                                      text = "ቀሪ: ${formatCompactEtb(tx.balance)}",
-                                      fontSize = 10.sp,
-                                      color = Color.Gray
-                                  )
-                              }
-                          }
-                      }
-
-                      if (showActions && onCategoryChange != null && onDelete != null) {
-                          Spacer(Modifier.height(10.dp))
-                          Divider(color = Color(0xFFF1F5F9))
-                          Spacer(Modifier.height(6.dp))
-                          Row(
-                              modifier = Modifier.fillMaxWidth(),
-                              horizontalArrangement = Arrangement.SpaceBetween,
-                              verticalAlignment = Alignment.CenterVertically
-                          ) {
-                              Box {
-                                  AssistChip(
-                                      onClick = { expandedCatMenu = true },
-                                      label = { Text(tx.category.substringBefore(" ("), fontSize = 11.sp) },
-                                      trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                                  )
-                                  DropdownMenu(expanded = expandedCatMenu, onDismissRequest = { expandedCatMenu = false }) {
-                                      ETHIOPIAN_CATEGORIES.forEach { cat ->
-                                          DropdownMenuItem(
-                                              text = { Text(cat, fontSize = 12.sp) },
-                                              onClick = {
-                                                  onCategoryChange(cat)
-                                                  expandedCatMenu = false
-                                              }
-                                          )
-                                      }
-                                  }
-                              }
-
-                              IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
-                                  Icon(Icons.Default.DeleteOutline, contentDescription = "Delete", tint = Color(0xFFE11D48), modifier = Modifier.size(18.dp))
-                              }
-                          }
-                      }
-                  }
-              }
-          }
-
-          fun formatEtb(amount: Double): String {
-              val nf = NumberFormat.getNumberInstance(Locale.US).apply {
-                  minimumFractionDigits = 2
-                  maximumFractionDigits = 2
-              }
-              return "${nf.format(amount)} ETB"
-          }
-
-          fun formatCompactEtb(amount: Double): String {
-              val nf = NumberFormat.getNumberInstance(Locale.US).apply {
-                  minimumFractionDigits = 0
-                  maximumFractionDigits = 2
-              }
-              return "${nf.format(amount)} ETB"
           }
           EOF
 
@@ -1117,7 +742,7 @@ jobs:
 
       - name: Generate Gradle Wrapper & Build Debug APK
         run: |
-          gradle wrapper --gradle-version 8.7
+          gradle wrapper --gradle-version 8.5
           chmod +x gradlew
           ./gradlew assembleDebug
 
