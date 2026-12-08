@@ -84,10 +84,10 @@ jobs:
               implementation("androidx.core:core-ktx:1.12.0")
               implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
               implementation("androidx.activity:activity-compose:1.8.2")
-              implementation(platform("androidx.compose:compose-bom:2024.06.00"))
-              implementation("androidx.compose.ui:ui")
-              implementation("androidx.compose.material3:material3")
-              implementation("androidx.compose.material:material-icons-extended")
+              implementation("androidx.compose.ui:ui:1.6.1")
+              implementation("androidx.compose.ui:ui-graphics:1.6.1")
+              implementation("androidx.compose.material3:material3:1.1.2")
+              implementation("androidx.compose.material:material-icons-extended:1.6.1")
               implementation("com.google.code.gson:gson:2.10.1")
           }
           EOF
@@ -787,7 +787,7 @@ jobs:
                               Text("በ ${bankBalances.size} ባንኮች ውስጥ የተጠቃለለ", color = Color(0xFF6EE7B7), fontSize = 12.sp)
 
                               Spacer(Modifier.height(16.dp))
-                              HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+                              Divider(color = Color.White.copy(alpha = 0.12f))
                               Spacer(Modifier.height(12.dp))
 
                               Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -1054,7 +1054,7 @@ jobs:
 
                       if (showActions && onCategoryChange != null && onDelete != null) {
                           Spacer(Modifier.height(10.dp))
-                          HorizontalDivider(color = Color(0xFFF1F5F9))
+                          Divider(color = Color(0xFFF1F5F9))
                           Spacer(Modifier.height(6.dp))
                           Row(
                               modifier = Modifier.fillMaxWidth(),
