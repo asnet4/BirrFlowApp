@@ -37,7 +37,7 @@ jobs:
 
           cat << 'EOF' > build.gradle.kts
           plugins {
-              id("com.android.application") version "8.2.2" apply false
+              id("com.android.application") version "8.5.2" apply false
               id("org.jetbrains.kotlin.android") version "1.9.22" apply false
           }
           EOF
@@ -50,7 +50,7 @@ jobs:
 
           android {
               namespace = "com.birrflow.app"
-              compileSdk = 34
+              compileSdk = 35
 
               defaultConfig {
                   applicationId = "com.birrflow.app"
@@ -84,10 +84,10 @@ jobs:
               implementation("androidx.core:core-ktx:1.12.0")
               implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
               implementation("androidx.activity:activity-compose:1.8.2")
-              implementation("androidx.compose.ui:ui:1.6.1")
-              implementation("androidx.compose.ui:ui-graphics:1.6.1")
+              implementation("androidx.compose.ui:ui:1.5.4")
+              implementation("androidx.compose.ui:ui-graphics:1.5.4")
               implementation("androidx.compose.material3:material3:1.1.2")
-              implementation("androidx.compose.material:material-icons-extended:1.6.1")
+              implementation("androidx.compose.material:material-icons-extended:1.5.4")
               implementation("com.google.code.gson:gson:2.10.1")
           }
           EOF
@@ -1117,7 +1117,7 @@ jobs:
 
       - name: Generate Gradle Wrapper & Build Debug APK
         run: |
-          gradle wrapper --gradle-version 8.5
+          gradle wrapper --gradle-version 8.7
           chmod +x gradlew
           ./gradlew assembleDebug
 
