@@ -61,8 +61,8 @@ jobs:
                   applicationId = "com.asnebirr.app"
                   minSdk = 26
                   targetSdk = 34
-                  versionCode = 5
-                  versionName = "3.0"
+                  versionCode = 6
+                  versionName = "3.1"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -199,7 +199,7 @@ jobs:
           object LicenseManager {
               private const val PREF = "asne_license_v1"
               private const val SALT = "ASNE_BIRR_2026_ETH_SECRET_KEY"
-              const val OWNER_ADMIN_PIN = "ASNE2026" // የእርስዎ የባለቤትነት ሚስጥር ኮድ
+              const val OWNER_ADMIN_PIN = "ASNE2026"
               const val TRIAL_DAYS = 7L
 
               fun getDeviceCode(c: Context): String {
@@ -213,10 +213,6 @@ jobs:
                   return bytes.joinToString("") { "%02x".format(it) }
               }
 
-              /**
-               * Generates a verifiable offline subscription code:
-               * Format: PLAN-SIG (e.g. 30D-8F9A2C, 90D-1B4E7D, 1YR-9C3A1F, LIF-7D2E4B)
-               */
               fun generateSubscriptionCode(deviceCode: String, planCode: String): String {
                   val cleanDev = deviceCode.trim().uppercase(Locale.ROOT)
                   val cleanPlan = planCode.trim().uppercase(Locale.ROOT)
@@ -352,39 +348,22 @@ jobs:
                           i++
                           continue
                       }
-                      // Two-letter consonant clusters
                       val two = if (i + 1 < w.length) w.substring(i, i + 2) else ""
                       val consCode: Int
                       val step: Int
                       when (two) {
-                          "sh" -> { consCode = 0x1238; step = 2 } // ሸ
-                          "ch" -> { consCode = 0x1278; step = 2 } // ቸ
-                          "ny" -> { consCode = 0x1298; step = 2 } // ኘ
-                          "zh" -> { consCode = 0x12E0; step = 2 } // ዠ
-                          "ts" -> { consCode = 0x1338; step = 2 } // ጸ
+                          "sh" -> { consCode = 0x1238; step = 2 }
+                          "ch" -> { consCode = 0x1278; step = 2 }
+                          "ny" -> { consCode = 0x1298; step = 2 }
+                          "zh" -> { consCode = 0x12E0; step = 2 }
+                          "ts" -> { consCode = 0x1338; step = 2 }
                           else -> {
                               step = 1
                               consCode = when (ch) {
-                                  'h' -> 0x1200 // ሀ
-                                  'l' -> 0x1208 // ለ
-                                  'm' -> 0x1218 // መ
-                                  's' -> 0x1230 // ሰ
-                                  'r' -> 0x1228 // ረ
-                                  'q' -> 0x1240 // ቀ
-                                  'b' -> 0x1260 // በ
-                                  'v' -> 0x1268 // ቨ
-                                  't' -> 0x1270 // ተ
-                                  'n' -> 0x1290 // ነ
-                                  'k' -> 0x12A8 // ከ
-                                  'w' -> 0x12C8 // ወ
-                                  'z' -> 0x12D8 // ዘ
-                                  'y' -> 0x12E8 // የ
-                                  'd' -> 0x12F0 // ደ
-                                  'j' -> 0x1300 // ጀ
-                                  'g' -> 0x1308 // ገ
-                                  'p' -> 0x1350 // ፐ
-                                  'f' -> 0x1348 // ፈ
-                                  'c' -> 0x12A8 // ከ
+                                  'h' -> 0x1200; 'l' -> 0x1208; 'm' -> 0x1218; 's' -> 0x1230; 'r' -> 0x1228
+                                  'q' -> 0x1240; 'b' -> 0x1260; 'v' -> 0x1268; 't' -> 0x1270; 'n' -> 0x1290
+                                  'k' -> 0x12A8; 'w' -> 0x12C8; 'z' -> 0x12D8; 'y' -> 0x12E8; 'd' -> 0x12F0
+                                  'j' -> 0x1300; 'g' -> 0x1308; 'p' -> 0x1350; 'f' -> 0x1348; 'c' -> 0x12A8
                                   'a', 'e', 'i', 'o', 'u' -> -1
                                   else -> 0
                               }
@@ -392,14 +371,8 @@ jobs:
                       }
 
                       if (consCode == -1) {
-                          // Standalone leading/consecutive vowel (አ family)
                           val vChar = when (ch) {
-                              'e' -> '\u12A0' // አ
-                              'u' -> '\u12A1' // ኡ
-                              'i' -> '\u12A2' // ኢ
-                              'a' -> '\u12A3' // ኣ
-                              'o' -> '\u12A6' // ኦ
-                              else -> '\u12A0'
+                              'e' -> '\u12A0'; 'u' -> '\u12A1'; 'i' -> '\u12A2'; 'a' -> '\u12A3'; 'o' -> '\u12A6'; else -> '\u12A0'
                           }
                           sb.append(vChar)
                           i++
@@ -407,12 +380,12 @@ jobs:
                           i += step
                           val vowelOffset = if (i < w.length) {
                               when (w[i]) {
-                                  'e' -> { i++; 0 } // ግዕዝ (ä)
-                                  'u' -> { i++; 1 } // ካዕብ (u)
-                                  'i' -> { i++; 2 } // ሣልስ (i)
-                                  'a' -> { i++; 3 } // ራብዕ (a)
-                                  'o' -> { i++; 6 } // ሳብዕ (o)
-                                  else -> 5         // ሳድስ (ə)
+                                  'e' -> { i++; 0 }
+                                  'u' -> { i++; 1 }
+                                  'i' -> { i++; 2 }
+                                  'a' -> { i++; 3 }
+                                  'o' -> { i++; 6 }
+                                  else -> 5
                               }
                           } else 5
                           sb.append((consCode + vowelOffset).toChar())
@@ -438,7 +411,7 @@ jobs:
           data class Tx(
               val id: String = UUID.randomUUID().toString(),
               val bank: String,
-              val accountId: String = "", // e.g., "..2549" when user has multiple accounts in same bank
+              val accountId: String = "",
               val income: Boolean,
               val amount: Double,
               val balance: Double?,
@@ -475,6 +448,16 @@ jobs:
                           if (l != null) items.value = l.sortedByDescending { it.ts }
                       }
                   } catch (e: Exception) { }
+              }
+
+              // Removes any previously misclassified non-transaction reminders (e.g., Ethio Telecom bill notices)
+              @Synchronized fun purgeFalsePositives() {
+                  val cleaned = items.value.filterNot { tx ->
+                      tx.body.isNotBlank() && Parser.isNonTransactionNotification(tx.body)
+                  }
+                  if (cleaned.size != items.value.size) {
+                      put(cleaned)
+                  }
               }
 
               @Synchronized fun add(l: List<Tx>): Int {
@@ -525,14 +508,27 @@ jobs:
               }
           }
 
-          // ===================== 5. MULTI-ACCOUNT + AMHARIC PARSER =====================
+          // ===================== 5. STRICT PARSER (BLOCKS BILL REMINDERS & PROMOS) =====================
           object Parser {
               private val ws = Regex("\\s+")
               private val IC = RegexOption.IGNORE_CASE
               private val footer = Regex("(?:to\\s+download|click\\s+here|for\\s+feedback|https?://|thank(?:s|\\s+you)\\s+for\\s+(?:banking|using)).*$", IC)
 
-              private val inc = Regex("\\b(?:credited|received|deposited|cr)\\b|ገቢ|ተቀብለ", IC)
-              private val exp = Regex("\\b(?:debited|transferred|sent|paid|payment|withdraw|withdrawal|purchase|bought|dr)\\b|ወጪ|ተቀንሷል|ልከ|ከፍለዋል", IC)
+              // LAYER 1: Explicitly reject bill reminders, unpaid invoice notices, promos, OTPs & failed transactions
+              private val nonTxNotice = Regex(
+                  "\\b(?:outstanding\\s+bill|unpaid\\s+bill|previous\\s+unpaid|total\\s+unpaid|payment\\s+due\\s+date|due\\s+date\\s+is|settle\\s+your\\s+bill|invoice\\s+no|your\\s+invoice\\s+link|you\\s+can\\s+pay|please\\s+pay|kindly\\s+pay|bill\\s+is\\s+ready|insufficient\\s+(?:balance|funds)|failed\\s+transaction|transaction\\s+failed|verification\\s+code|one[- ]time\\s+password|\\botp\\b|dear\\s+subscriber|package\\s+will\\s+expire|data\\s+balance|bonus)\\b|የክፍያ\\s*ማሳሰቢያ|ያልተከፈለ\\s*ሂሳብ|ቀሪ\\s*ሂሳብዎ\\s*አይበቃም|የማረጋገጫ\\s*ኮድ",
+                  IC
+              )
+
+              // LAYER 2: Require explicit COMPLETED transaction verbs (past-tense / confirmed settlement)
+              private val completedInc = Regex(
+                  "\\b(?:has\\s+been\\s+credited|have\\s+received|was\\s+credited|is\\s+credited|credited\\s+(?:with|to|by)|received\\s+(?:etb|birr|ብር)|deposited\\s+(?:etb|birr|to|into)|cr\\b)\\b|ገቢ\\s*ሆኗል|ተቀብለዋል|ገቢ\\s*ተደርጓል",
+                  IC
+              )
+              private val completedExp = Regex(
+                  "\\b(?:has\\s+been\\s+debited|was\\s+debited|is\\s+debited|debited\\s+(?:with|from|by)|have\\s+transferred|transferred\\s+(?:etb|birr|to)|have\\s+sent|sent\\s+(?:etb|birr|to)|have\\s+paid|paid\\s+(?:etb|birr|to)|payment\\s+of\\s+(?:etb|birr)|withdrawn|purchased|bought|dr\\b)\\b|ወጪ\\s*ሆኗል|ተቀንሷል|ልከዋል|ከፍለዋል",
+                  IC
+              )
 
               private val amt = Regex("(?:ETB|Birr|ብር)\\s*([0-9,]+(?:\\.[0-9]{1,2})?)|([0-9,]+(?:\\.[0-9]{1,2})?)\\s*(?:ETB|Birr|ብር)", IC)
               private val bal = Regex("(?:available\\s+balance|avl\\.?\\s*bal(?:ance)?|current\\s+(?:telebirr\\s+)?balance|new\\s+balance|balance|bal|ቀሪ\\s*ሂሳብ)[^0-9]{0,35}([0-9,]+(?:\\.[0-9]{1,2})?)", IC)
@@ -545,7 +541,6 @@ jobs:
               private val generic = Regex("balance|bal:|account|a/c|acct|ቀሪ", IC)
               private val withBank = Regex("(?:banking|banked)\\s+with\\s+([A-Za-z][A-Za-z ]{1,30}?)\\s*(?:[!.]|$)", IC)
 
-              // Extracts user's own account suffix e.g. "your account 1**2549" or "Your A/C 01320****45"
               private val ownAcct1 = Regex("\\b(?:your\\s+(?:account|a/c|acct)|to\\s+your\\s+account)\\s*(?:no\\.?\\s*)?([0-9*xX-]{4,20})", IC)
               private val ownAcct2 = Regex("\\b(?:account|a/c)\\s+([0-9*xX]{4,20})\\s+has\\s+been\\s+(?:credited|debited)", IC)
 
@@ -585,6 +580,13 @@ jobs:
                   "Ahadu" to Regex("ahadu"),
                   "M-PESA" to Regex("m-?pesa")
               )
+
+              fun isNonTransactionNotification(raw: String): Boolean {
+                  val full = ws.replace(raw, " ").trim()
+                  if (nonTxNotice.containsMatchIn(full)) return true
+                  val clean = footer.replace(full, "").trim()
+                  return !completedInc.containsMatchIn(clean) && !completedExp.containsMatchIn(clean)
+              }
 
               fun tidy(s: String): String {
                   val t = s.trim().trim('.', ',', '-', ' ').replace(ws, " ")
@@ -645,23 +647,33 @@ jobs:
 
               fun parse(raw: String, addr: String, ts: Long): Tx? {
                   val full = ws.replace(raw, " ").trim()
+                  // Block bill reminders, unpaid invoices, OTPs & promos immediately
+                  if (nonTxNotice.containsMatchIn(full)) return null
+
                   val t = footer.replace(full, "").trim()
                   if (t.length < 15) return null
+
                   val l = "$addr $full".lowercase(Locale.ROOT)
                   val lt = "$addr $t".lowercase(Locale.ROOT)
                   val bank = bankOf(addr, l, t) ?: return null
-                  val i = inc.find(lt); val e = exp.find(lt)
+
+                  // Must match a confirmed/completed income or expense action
+                  val i = completedInc.find(lt)
+                  val e = completedExp.find(lt)
                   if (i == null && e == null) return null
+
                   val income = e == null || (i != null && i.range.first < e.range.first)
                   val a = amt.find(t) ?: return null
                   val amount = a.groupValues[1].ifEmpty { a.groupValues[2] }.replace(",", "").toDoubleOrNull() ?: return null
                   if (amount <= 0.0) return null
+
                   val balance = bal.find(t)?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull()
                   val acctSuffix = extractOwnAccountSuffix(t)
                   val who = person(t, income).ifEmpty { if (income) NO_SENDER else NO_RECEIVER }
                   val ref = (ref1.find(t) ?: ref2.find(t))?.groupValues?.get(1)?.uppercase(Locale.ROOT)
                       ?: rcpt.find(full)?.groupValues?.get(1)?.uppercase(Locale.ROOT)
                       ?: "SMS-" + Math.abs(t.hashCode()).toString(36).uppercase(Locale.ROOT)
+
                   return Tx(
                       bank = bank,
                       accountId = acctSuffix,
@@ -711,7 +723,7 @@ jobs:
               }
           }
 
-          const val PV = 4
+          const val PV = 5  // Bumped to purge any previously recorded bill reminders and re-scan cleanly
 
           object Scanner {
               suspend fun run(c: Context, full: Boolean = false): Int = withContext(Dispatchers.IO) {
@@ -719,7 +731,10 @@ jobs:
                   val sp = c.getSharedPreferences("asne", Context.MODE_PRIVATE)
                   val now = System.currentTimeMillis()
                   var last = sp.getLong("last", 0L)
-                  if (full || sp.getInt("pv", 0) != PV) last = 0L
+                  if (full || sp.getInt("pv", 0) != PV) {
+                      last = 0L
+                      Repo.purgeFalsePositives()
+                  }
                   val from = if (last == 0L) 0L else minOf(last, now) - 7 * 86400000L
                   var max = 0L
                   val out = ArrayList<Tx>()
@@ -784,10 +799,6 @@ jobs:
               val txCount: Int
           )
 
-          /**
-           * Groups transactions by (Bank + AccountSuffix) so multiple accounts in the same bank
-           * (e.g. CBE Account 1 ..2549 and CBE Account 2 ..8891) each maintain their own separate balance!
-           */
           fun buildWallets(all: List<Tx>): List<WalletSummary> {
               val byBank = all.groupBy { it.bank }
               val result = mutableListOf<WalletSummary>()
@@ -799,7 +810,6 @@ jobs:
                       val suffix = distinctAccts.firstOrNull()?.let { " ($it)" } ?: ""
                       result.add(WalletSummary(bank, bank, "${bankName(bank)}$suffix", bal, bankTxs.size))
                   } else {
-                      // Multiple accounts detected in the same bank -> label them አካውንት 1, አካውንት 2...
                       val byAcct = bankTxs.groupBy { it.accountId.ifBlank { distinctAccts.first() } }
                       var idx = 1
                       for ((acct, acctTxs) in byAcct) {
@@ -908,7 +918,6 @@ jobs:
                   onDispose { owner.lifecycle.removeObserver(ob) }
               }
 
-              // If Trial / Subscription Expired -> Show Lock Screen
               if (!licStatus.isAllowed) {
                   SubscriptionLockScreen(
                       deviceCode = LicenseManager.getDeviceCode(ctx),
@@ -1075,7 +1084,6 @@ jobs:
               var isAdmin by remember { mutableStateOf(LicenseManager.isOwnerAdmin(ctx)) }
               var activateInput by remember { mutableStateOf("") }
 
-              // Admin Generator states
               var targetDeviceId by remember { mutableStateOf("") }
               var selectedPlan by remember { mutableStateOf("30D") }
               var generatedKey by remember { mutableStateOf("") }
