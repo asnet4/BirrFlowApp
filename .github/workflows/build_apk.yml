@@ -1,1264 +1,220 @@
-name: Build Asne Birr APK
-
-on:
-  push:
-    branches: ["main"]
-  workflow_dispatch:
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-java@v4
-        with:
-          java-version: '17'
-          distribution: temurin
-
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
-
-      - name: Generate project
-        run: |
-          mkdir -p app/src/main/java/com/asnebirr/app app/src/main/res/values app/src/main/res/drawable
-
-          cat << 'EOF' > gradle.properties
-          org.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8
-          org.gradle.caching=true
-          org.gradle.parallel=true
-          android.useAndroidX=true
-          kotlin.code.style=official
-          EOF
-
-          cat << 'EOF' > settings.gradle.kts
-          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
-          dependencyResolutionManagement {
-              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-              repositories { google(); mavenCentral() }
-          }
-          rootProject.name = "AsneBirr"
-          include(":app")
-          EOF
-
-          cat << 'EOF' > build.gradle.kts
-          plugins {
-              id("com.android.application") version "8.5.2" apply false
-              id("org.jetbrains.kotlin.android") version "1.9.22" apply false
-          }
-          EOF
-
-          cat << 'EOF' > app/build.gradle.kts
-          plugins {
-              id("com.android.application")
-              id("org.jetbrains.kotlin.android")
-          }
-          android {
-              namespace = "com.asnebirr.app"
-              compileSdk = 34
-              defaultConfig {
-                  applicationId = "com.asnebirr.app"
-                  minSdk = 26
-                  targetSdk = 34
-                  versionCode = 7
-                  versionName = "3.2"
-              }
-              compileOptions {
-                  sourceCompatibility = JavaVersion.VERSION_17
-                  targetCompatibility = JavaVersion.VERSION_17
-              }
-              kotlinOptions { jvmTarget = "17" }
-              buildFeatures { compose = true }
-              composeOptions { kotlinCompilerExtensionVersion = "1.5.10" }
-          }
-          dependencies {
-              implementation(platform("androidx.compose:compose-bom:2023.10.01"))
-              implementation("androidx.core:core-ktx:1.12.0")
-              implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
-              implementation("androidx.activity:activity-compose:1.8.2")
-              implementation("androidx.compose.ui:ui")
-              implementation("androidx.compose.ui:ui-graphics")
-              implementation("androidx.compose.material3:material3")
-              implementation("androidx.compose.material:material-icons-extended")
-              implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
-              implementation("com.google.code.gson:gson:2.10.1")
-          }
-          EOF
-
-          cat << 'EOF' > app/src/main/res/values/strings.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <resources><string name="app_name">አስኔ ብር</string></resources>
-          EOF
-
-          cat << 'EOF' > app/src/main/res/drawable/ic_launcher.xml
-          <vector xmlns:android="http://schemas.android.com/apk/res/android"
-              android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-              <path android:fillColor="#059669" android:pathData="M0,0h108v108h-108z"/>
-              <path android:fillColor="#FFFFFF" android:pathData="M54,54m-28,0a28,28 0 1,0 56,0a28,28 0 1,0 -56,0"/>
-              <path android:fillColor="#059669" android:pathData="M54,54m-17,0a17,17 0 1,0 34,0a17,17 0 1,0 -34,0"/>
-          </vector>
-          EOF
-
-          cat << 'EOF' > app/src/main/AndroidManifest.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-              <uses-permission android:name="android.permission.READ_SMS" />
-              <uses-permission android:name="android.permission.RECEIVE_SMS" />
-              <uses-permission android:name="android.permission.READ_CONTACTS" />
-              <application
-                  android:allowBackup="true"
-                  android:icon="@drawable/ic_launcher"
-                  android:label="@string/app_name"
-                  android:supportsRtl="true"
-                  android:theme="@android:style/Theme.Material.Light.NoActionBar">
-                  <activity android:name=".MainActivity" android:exported="true">
-                      <intent-filter>
-                          <action android:name="android.intent.action.MAIN" />
-                          <category android:name="android.intent.category.LAUNCHER" />
-                      </intent-filter>
-                  </activity>
-                  <receiver android:name=".SmsReceiver" android:exported="true"
-                      android:permission="android.permission.BROADCAST_SMS">
-                      <intent-filter android:priority="999">
-                          <action android:name="android.provider.Telephony.SMS_RECEIVED" />
-                      </intent-filter>
-                  </receiver>
-              </application>
-          </manifest>
-          EOF
-
-          cat << 'EOF' > app/src/main/java/com/asnebirr/app/App.kt
-          @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-
-          package com.asnebirr.app
-
-          import android.Manifest
-          import android.content.BroadcastReceiver
-          import android.content.ClipData
-          import android.content.ClipboardManager
-          import android.content.Context
-          import android.content.Intent
-          import android.content.pm.PackageManager
-          import android.net.Uri
-          import android.os.Bundle
-          import android.os.Environment
-          import android.provider.ContactsContract
-          import android.provider.Settings
-          import android.provider.Telephony
-          import android.widget.Toast
-          import androidx.activity.ComponentActivity
-          import androidx.activity.compose.rememberLauncherForActivityResult
-          import androidx.activity.compose.setContent
-          import androidx.activity.result.contract.ActivityResultContracts
-          import androidx.compose.foundation.background
-          import androidx.compose.foundation.clickable
-          import androidx.compose.foundation.layout.*
-          import androidx.compose.foundation.lazy.LazyColumn
-          import androidx.compose.foundation.lazy.LazyRow
-          import androidx.compose.foundation.lazy.items
-          import androidx.compose.foundation.rememberScrollState
-          import androidx.compose.foundation.shape.CircleShape
-          import androidx.compose.foundation.shape.RoundedCornerShape
-          import androidx.compose.foundation.text.KeyboardOptions
-          import androidx.compose.foundation.verticalScroll
-          import androidx.compose.material.icons.Icons
-          import androidx.compose.material.icons.filled.*
-          import androidx.compose.material3.*
-          import androidx.compose.runtime.*
-          import androidx.compose.ui.Alignment
-          import androidx.compose.ui.Modifier
-          import androidx.compose.ui.draw.clip
-          import androidx.compose.ui.graphics.Brush
-          import androidx.compose.ui.graphics.Color
-          import androidx.compose.ui.platform.LocalContext
-          import androidx.compose.ui.platform.LocalLifecycleOwner
-          import androidx.compose.ui.text.font.FontWeight
-          import androidx.compose.ui.text.input.KeyboardType
-          import androidx.compose.ui.text.style.TextAlign
-          import androidx.compose.ui.text.style.TextOverflow
-          import androidx.compose.ui.unit.dp
-          import androidx.compose.ui.unit.sp
-          import androidx.core.content.ContextCompat
-          import androidx.lifecycle.Lifecycle
-          import androidx.lifecycle.LifecycleEventObserver
-          import com.google.gson.Gson
-          import com.google.gson.reflect.TypeToken
-          import kotlinx.coroutines.Dispatchers
-          import kotlinx.coroutines.flow.MutableStateFlow
-          import kotlinx.coroutines.launch
-          import kotlinx.coroutines.withContext
-          import java.io.File
-          import java.security.MessageDigest
-          import java.text.SimpleDateFormat
-          import java.util.*
-          import java.util.concurrent.Executors
-          import kotlin.concurrent.thread
-
-          // ===================== 1. LICENSE =====================
-          object LicenseManager {
-              private const val PREF = "asne_license_v1"
-              private const val SALT = "ASNE_BIRR_2026_ETH_SECRET_KEY"
-              const val OWNER_ADMIN_PIN = "ASNE2026"
-              const val TRIAL_DAYS = 7L
-              private fun sp(c: Context) = c.getSharedPreferences(PREF, Context.MODE_PRIVATE)
-
-              fun getDeviceCode(c: Context): String {
-                  val id = Settings.Secure.getString(c.contentResolver, Settings.Secure.ANDROID_ID) ?: "UNKNOWN"
-                  return "ASNE-" + sha256(id).take(6).uppercase(Locale.ROOT)
-              }
-              private fun sha256(s: String) = MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
-              fun generateSubscriptionCode(deviceCode: String, planCode: String): String {
-                  val d = deviceCode.trim().uppercase(Locale.ROOT); val p = planCode.trim().uppercase(Locale.ROOT)
-                  return p + "-" + sha256("$d|$p|$SALT").take(6).uppercase(Locale.ROOT)
-              }
-              fun isOwnerAdmin(c: Context) = sp(c).getBoolean("is_admin", false)
-              fun ensureFirstInstallRecorded(c: Context) {
-                  if (!sp(c).contains("first_install_ts")) sp(c).edit().putLong("first_install_ts", System.currentTimeMillis()).apply()
-              }
-
-              data class LicenseStatus(val isAllowed: Boolean, val isTrial: Boolean, val daysRemaining: Int, val planLabel: String)
-
-              fun getStatus(c: Context): LicenseStatus {
-                  ensureFirstInstallRecorded(c)
-                  val p = sp(c)
-                  if (p.getBoolean("is_admin", false)) return LicenseStatus(true, false, 9999, "የባለቤት ፈቃድ (Owner)")
-                  val now = System.currentTimeMillis()
-                  val exp = p.getLong("sub_expiry_ts", 0L)
-                  if (exp == Long.MAX_VALUE) return LicenseStatus(true, false, 9999, "ቋሚ ሰብስክሪፕሽን (Lifetime)")
-                  if (exp > now) {
-                      val d = ((exp - now) / 86400000L).toInt() + 1
-                      return LicenseStatus(true, false, d, "ንቁ ሰብስክሪፕሽን ($d ቀን ቀሪ)")
-                  }
-                  // clearing app data cannot restart the trial: the system's install time is the floor
-                  val sysInstall = try { c.packageManager.getPackageInfo(c.packageName, 0).firstInstallTime } catch (e: Exception) { now }
-                  val start = minOf(p.getLong("first_install_ts", now), sysInstall)
-                  val end = start + TRIAL_DAYS * 86400000L
-                  return if (now <= end) {
-                      val d = ((end - now) / 86400000L).toInt() + 1
-                      LicenseStatus(true, true, d, "ነጻ የሙከራ ጊዜ ($d ቀን ቀሪ)")
-                  } else LicenseStatus(false, false, 0, "የሙከራ ጊዜ አብቅቷል")
-              }
-
-              fun activateCode(c: Context, input: String): Pair<Boolean, String> {
-                  val code = input.trim().uppercase(Locale.ROOT)
-                  if (code == OWNER_ADMIN_PIN) { sp(c).edit().putBoolean("is_admin", true).apply(); return true to "የባለቤት ፈቃድ ተከፍቷል!" }
-                  val parts = code.split("-")
-                  if (parts.size != 2) return false to "የተሳሳተ ኮድ ነው"
-                  val dev = getDeviceCode(c)
-                  if (code != generateSubscriptionCode(dev, parts[0])) return false to "ኮዱ ለዚህ ስልክ ($dev) ትክክል አይደለም"
-                  val days = when (parts[0]) { "30D" -> 30L; "90D" -> 90L; "1YR" -> 365L; "LIF" -> -1L; else -> return false to "ያልታወቀ ዕቅድ" }
-                  val p = sp(c)
-                  if (p.getBoolean("used_$code", false)) return false to "ይህ ኮድ ቀድሞ ጥቅም ላይ ውሏል"
-                  val now = System.currentTimeMillis()
-                  val newExp = if (days < 0) Long.MAX_VALUE else maxOf(now, p.getLong("sub_expiry_ts", 0L)) + days * 86400000L
-                  p.edit().putLong("sub_expiry_ts", newExp).putString("sub_plan", parts[0]).putBoolean("used_$code", true).apply()
-                  return true to (if (days < 0) "ቋሚ ሰብስክሪፕሽን ተከፍቷል!" else "የ $days ቀን ሰብስክሪፕሽን ተከፍቷል!")
-              }
-          }
-
-          // ===================== 2. ENGLISH -> AMHARIC NAME (display only) =====================
-          object AmharicNameConverter {
-              private val common = mapOf(
-                  "asnake" to "አስናቀ", "mulugeta" to "ሙሉጌታ", "tamirat" to "ታምራት", "bekele" to "በቀለ",
-                  "baruda" to "ባሩዳ", "berekete" to "በረከት", "bereket" to "በረከት", "abebe" to "አበበ",
-                  "kebede" to "ከበደ", "alemu" to "አለሙ", "tadesse" to "ታደሰ", "mekdes" to "መቅደስ",
-                  "tigist" to "ትዕግስት", "dawit" to "ዳዊት", "yonas" to "ዮናስ", "samuel" to "ሳሙኤል",
-                  "daniel" to "ዳንኤል", "selam" to "ሰላም", "hirut" to "ሂሩት", "meron" to "ሜሮን",
-                  "mikiyas" to "ሚኪያስ", "fisseha" to "ፍስሀ", "bishaw" to "ቢሻው", "betelhem" to "ቤተልሔም",
-                  "yidersal" to "ይደርሳል", "maru" to "ማሩ", "dessie" to "ደሴ", "solomon" to "ሰለሞን",
-                  "getachew" to "ጌታቸው", "tesfaye" to "ተስፋዬ", "girma" to "ግርማ", "haile" to "ኃይሌ",
-                  "mariam" to "ማርያም", "w/mariam" to "ወ/ማርያም", "dr" to "ዶ/ር", "ato" to "አቶ", "w/ro" to "ወ/ሮ"
-              )
-
-              fun toAmharic(name: String): String {
-                  if (name.isBlank() || name.any { it in '\u1200'..'\u137F' }) return ""
-                  return name.trim().split(Regex("\\s+")).mapNotNull { raw ->
-                      val clean = raw.trim('.', ',', '(', ')')
-                      if (clean.isEmpty() || clean.all { it.isDigit() }) return@mapNotNull null
-                      val low = clean.lowercase(Locale.ROOT)
-                      common[low] ?: transliterate(low)
-                  }.joinToString(" ").trim()
-              }
-
-              private fun transliterate(w: String): String {
-                  if (w.length < 2) return ""
-                  val sb = StringBuilder()
-                  var i = 0
-                  while (i < w.length) {
-                      val ch = w[i]
-                      if (ch !in 'a'..'z') { if (ch == '/') sb.append('/'); i++; continue }
-                      val two = if (i + 1 < w.length) w.substring(i, i + 2) else ""
-                      val cons: Int
-                      val step: Int
-                      when (two) {
-                          "sh" -> { cons = 0x1238; step = 2 }
-                          "ch" -> { cons = 0x1278; step = 2 }
-                          "ny" -> { cons = 0x1298; step = 2 }
-                          "zh" -> { cons = 0x12E0; step = 2 }
-                          "ts" -> { cons = 0x1338; step = 2 }
-                          else -> {
-                              step = 1
-                              cons = when (ch) {
-                                  'h' -> 0x1200; 'l' -> 0x1208; 'm' -> 0x1218; 's' -> 0x1230; 'r' -> 0x1228
-                                  'q' -> 0x1240; 'b' -> 0x1260; 'v' -> 0x1268; 't' -> 0x1270; 'n' -> 0x1290
-                                  'k' -> 0x12A8; 'w' -> 0x12C8; 'z' -> 0x12D8; 'y' -> 0x12E8; 'd' -> 0x12F0
-                                  'j' -> 0x1300; 'g' -> 0x1308; 'p' -> 0x1350; 'f' -> 0x1348; 'c' -> 0x12A8
-                                  'a', 'e', 'i', 'o', 'u' -> -1
-                                  else -> 0
-                              }
-                          }
-                      }
-                      if (cons == -1) {
-                          sb.append(when (ch) { 'e' -> '\u12A0'; 'u' -> '\u12A1'; 'i' -> '\u12A2'; 'a' -> '\u12A3'; 'o' -> '\u12A6'; else -> '\u12A0' })
-                          i++
-                      } else if (cons > 0) {
-                          i += step
-                          val off = if (i < w.length) when (w[i]) { 'e' -> { i++; 0 }; 'u' -> { i++; 1 }; 'i' -> { i++; 2 }; 'a' -> { i++; 3 }; 'o' -> { i++; 6 }; else -> 5 } else 5
-                          sb.append((cons + off).toChar())
-                      } else i++
-                  }
-                  return sb.toString()
-              }
-          }
-
-          private val dualRe = Regex("^(.*?)\\s*\\(([\\u1200-\\u137F /.]+)\\)$")
-          // (English name, Amharic spelling or null). Handles older stored "Name (አማርኛ)" values too.
-          fun nameParts(p: String): Pair<String, String?> {
-              dualRe.find(p)?.let { return it.groupValues[1] to it.groupValues[2] }
-              if (isUnknown(p) || p.any { it in '\u1200'..'\u137F' }) return p to null
-              return p to AmharicNameConverter.toAmharic(p).ifBlank { null }
-          }
-
-          // ===================== 3. MODEL =====================
-          const val NO_SENDER = "ላኪ አልተገለጸም"
-          const val NO_RECEIVER = "ተቀባይ አልተገለጸም"
-          val CATS = listOf("ያልተመደበ", "ንግድ", "ደመወዝ", "የቤት ወጪ", "ምግብ", "ትራንስፖርት", "ዕቁብ", "ሌላ")
-
-          data class Tx(
-              val id: String = UUID.randomUUID().toString(),
-              val bank: String,
-              val accountId: String = "",
-              val income: Boolean,
-              val amount: Double,
-              val balance: Double?,
-              val person: String,
-              val category: String = "ያልተመደበ",
-              val ts: Long,
-              val ref: String,
-              val body: String = ""
-          )
-
-          fun isUnknown(p: String) = p == NO_SENDER || p == NO_RECEIVER
-
-          // ===================== 4. STORAGE + DUPLICATE PROTECTION =====================
-          object Repo {
-              private val gson = Gson()
-              private var file: File? = null
-              private var delFile: File? = null
-              private val io = Executors.newSingleThreadExecutor()
-              private val deleted = HashSet<String>()
-              val items = MutableStateFlow<List<Tx>>(emptyList())
-
-              private fun refKey(t: Tx) = "${t.bank}|${t.ref.uppercase(Locale.ROOT)}|${Math.round(t.amount * 100)}"
-              private fun amtKey(t: Tx) = "${t.bank}|${t.income}|${Math.round(t.amount * 100)}"
-              private fun prints(t: Tx): List<String> {
-                  val l = arrayListOf("R|" + refKey(t))
-                  if (t.balance != null) l.add("B|" + amtKey(t) + "|" + Math.round(t.balance * 100))
-                  return l
-              }
-
-              // Same real-world transfer reported by two different SMS (or by receiver + scanner):
-              // identical balance-after is the strongest proof; without balances fall back to a 3 minute window.
-              private fun same(a: Tx, b: Tx): Boolean {
-                  if (a.ref.startsWith("MAN-") || b.ref.startsWith("MAN-")) return false
-                  if (!(a.accountId.isBlank() || b.accountId.isBlank() || a.accountId == b.accountId)) return false
-                  val x = a.balance; val y = b.balance
-                  return if (x != null && y != null) Math.abs(x - y) < 0.005 && Math.abs(a.ts - b.ts) < 2 * 86400000L
-                  else Math.abs(a.ts - b.ts) <= 180_000L
-              }
-
-              private fun better(o: Tx, n: Tx): Tx = o.copy(
-                  person = if (isUnknown(o.person) && !isUnknown(n.person)) n.person else o.person,
-                  ref = if (o.ref.startsWith("SMS-") && !n.ref.startsWith("SMS-")) n.ref else o.ref,
-                  balance = o.balance ?: n.balance,
-                  accountId = o.accountId.ifBlank { n.accountId }
-              )
-
-              private data class MR(val list: List<Tx>, val added: Int, val changed: Boolean)
-
-              private fun merge(base: List<Tx>, incoming: List<Tx>): MR {
-                  val cur = base.toMutableList()
-                  val byRef = HashMap<String, Int>()
-                  val byAmt = HashMap<String, MutableList<Int>>()
-                  fun reg(i: Int) { byRef[refKey(cur[i])] = i; byAmt.getOrPut(amtKey(cur[i])) { mutableListOf() }.add(i) }
-                  for (i in cur.indices) reg(i)
-                  var added = 0; var changed = false
-                  for (t in incoming) {
-                      if (t.ref.startsWith("MAN-")) { cur.add(t); reg(cur.size - 1); added++; changed = true; continue }
-                      if (prints(t).any { it in deleted }) continue
-                      var i: Int? = byRef[refKey(t)]
-                      if (i == null) i = byAmt[amtKey(t)]?.firstOrNull { same(cur[it], t) }
-                      if (i == null) { cur.add(t); reg(cur.size - 1); added++; changed = true }
-                      else { val m = better(cur[i], t); if (m != cur[i]) { cur[i] = m; changed = true } }
-                  }
-                  return MR(cur.sortedByDescending { it.ts }, added, changed)
-              }
-
-              @Synchronized fun init(c: Context) {
-                  if (file != null) return
-                  val f = File(c.filesDir, "asne_birr_v3.json"); file = f
-                  val d = File(c.filesDir, "asne_deleted_v3.txt"); delFile = d
-                  try { if (d.exists()) deleted.addAll(d.readLines()) } catch (e: Exception) { }
-                  try {
-                      if (f.exists()) {
-                          val l: List<Tx>? = gson.fromJson(f.readText(), object : TypeToken<List<Tx>>() {}.type)
-                          // cleans duplicates that earlier versions already saved
-                          if (l != null) items.value = merge(emptyList(), l.sortedBy { it.ts }).list
-                      }
-                  } catch (e: Exception) { }
-              }
-
-              @Synchronized fun purgeFalsePositives() {
-                  val cleaned = items.value.filterNot { it.body.isNotBlank() && Parser.isNonTransactionNotification(it.body) }
-                  if (cleaned.size != items.value.size) put(cleaned)
-              }
-
-              @Synchronized fun add(l: List<Tx>): Int {
-                  val r = merge(items.value, l)
-                  if (r.changed) put(r.list)
-                  return r.added
-              }
-
-              @Synchronized fun edit(id: String, f: (Tx) -> Tx) = put(items.value.map { if (it.id == id) f(it) else it })
-
-              @Synchronized fun remove(id: String) {
-                  items.value.firstOrNull { it.id == id }?.let {
-                      deleted.addAll(prints(it))
-                      val d = delFile; val txt = deleted.joinToString("\n")
-                      if (d != null) io.execute { try { d.writeText(txt) } catch (e: Exception) { } }
-                  }
-                  put(items.value.filterNot { it.id == id })
-              }
-
-              private fun put(l: List<Tx>) {
-                  items.value = l
-                  val f = file ?: return
-                  val json = gson.toJson(l)
-                  io.execute { try { val t = File(f.path + ".tmp"); t.writeText(json); t.renameTo(f) } catch (e: Exception) { } }
-              }
-          }
-
-          // ===================== 5. PARSER =====================
-          object Parser {
-              private val ws = Regex("\\s+")
-              private val IC = RegexOption.IGNORE_CASE
-              private val footer = Regex("(?:to\\s+download|click\\s+here|for\\s+feedback|https?://|thank(?:s|\\s+you)\\s+for\\s+(?:banking|using)).*$", IC)
-
-              // bill reminders, invoices, OTPs, promos, failed transactions are NOT transactions
-              private val nonTxNotice = Regex(
-                  "\\b(?:outstanding\\s+bill|unpaid\\s+bill|previous\\s+unpaid|total\\s+unpaid|payment\\s+due\\s+date|due\\s+date\\s+is|settle\\s+your\\s+bill|invoice\\s+no|your\\s+invoice\\s+link|you\\s+can\\s+pay|please\\s+pay|kindly\\s+pay|bill\\s+is\\s+ready|insufficient\\s+(?:balance|funds)|failed\\s+transaction|transaction\\s+failed|verification\\s+code|one[- ]time\\s+password|\\botp\\b|dear\\s+subscriber|package\\s+will\\s+expire|data\\s+balance)\\b|የክፍያ\\s*ማሳሰቢያ|ያልተከፈለ\\s*ሂሳብ|ቀሪ\\s*ሂሳብዎ\\s*አይበቃም|የማረጋገጫ\\s*ኮድ", IC)
-              private val completedInc = Regex(
-                  "\\b(?:has\\s+been\\s+credited|have\\s+received|transferred\\s+to\\s+your|was\\s+credited|is\\s+credited|credited\\s+(?:with|to|by)|received\\s+(?:etb|birr|ብር)|deposited\\s+(?:etb|birr|to|into)|cr)\\b|ገቢ\\s*ሆኗል|ተቀብለዋል|ገቢ\\s*ተደርጓል", IC)
-              private val completedExp = Regex(
-                  "\\b(?:has\\s+been\\s+debited|was\\s+debited|is\\s+debited|debited\\s+(?:with|from|by)|have\\s+transferred|transferred\\s+(?:etb|birr|to(?!\\s+your))|have\\s+sent|sent\\s+(?:etb|birr|to(?!\\s+you))|have\\s+paid|paid\\s+(?:etb|birr|to)|payment\\s+of\\s+(?:etb|birr)|withdrawn|withdrawal|purchased|bought|dr)\\b|ወጪ\\s*ሆኗል|ተቀንሷል|ልከዋል|ከፍለዋል", IC)
-
-              private val amt = Regex("(?:ETB|Birr|ብር)\\s*([0-9,]+(?:\\.[0-9]{1,2})?)|([0-9,]+(?:\\.[0-9]{1,2})?)\\s*(?:ETB|Birr|ብር)", IC)
-              private val bal = Regex("(?:\\b(?:available\\s+balance|avl\\.?\\s*bal(?:ance)?|current\\s+(?:telebirr\\s+)?balance|new\\s+balance|balance|bal)\\b|ቀሪ\\s*ሂሳብ)[^0-9]{0,35}([0-9,]+(?:\\.[0-9]{1,2})?)", IC)
-              private val ref1 = Regex("\\b(?:transaction\\s*(?:number|id|no)|txn\\s*id|ref(?:erence)?(?:\\s*no\\.?)?|receipt\\s*no)[:\\s#.]*([A-Z0-9-]{5,25})", IC)
-              private val ref2 = Regex("\\b(FT\\d{6,14}|(?:DL|DK|BFL)\\d[A-Z0-9]{4,12}|BOA\\d{5,12}|AWB\\d{5,12}|DSH\\d{5,12}|CBO\\d{5,12})\\b", IC)
-              private val rcpt = Regex("mbre\\w*\\.cbe\\.com\\.et/([\\w-]{8,})", IC)
-              private val teleRef = Regex("\\b(?:DL|DK|BFL)\\d[0-9A-Z]{4,}\\b", IC)
-              private val cbeRef = Regex("\\bFT\\d{6,}", IC)
-              private val generic = Regex("balance|bal:|account|a/c|acct|ቀሪ", IC)
-              private val withBank = Regex("(?:banking|banked)\\s+with\\s+([A-Za-z][A-Za-z ]{1,30}?)\\s*(?:[!.]|$)", IC)
-              private val ownAcct1 = Regex("\\b(?:your\\s+(?:account|a/c|acct)|to\\s+your\\s+account)\\s*(?:no\\.?\\s*)?([0-9*xX-]{4,20})", IC)
-              private val ownAcct2 = Regex("\\b(?:account|a/c)\\s+([0-9*xX]{4,20})\\s+has\\s+been\\s+(?:credited|debited)", IC)
-
-              private const val NAME = "[A-Za-z\\u1200-\\u137F][A-Za-z\\u1200-\\u137F .&'/-]{1,50}?"
-              private const val TAIL = "(?=\\s+(?:on|at|via|with|Ref|Transaction|Txn|Your|Account|A/C|Dated|ETB|Birr|Avl|Bal)\\b|\\s*\\(|\\s*[.,;]|\\s*$)"
-              private val fromRe = Regex("\\b(?:from|by)\\s+($NAME)$TAIL", IC)
-              private val toRe = Regex("\\b(?:transferred\\s+to|to|for)\\s+($NAME)$TAIL", IC)
-              private val acctName = Regex("\\b(from|to)\\s+(?:(?:your\\s+)?(?:account|a/c|acct?)\\s*)?(?:no\\.?\\s*)?[0-9*xX-]{3,}\\s*\\(([^)]{2,65})\\)", IC)
-              private val teleToBank = Regex("\\bto\\s+[A-Za-z\\s]+?\\s*-\\s*[0-9*]+\\s*\\(([^)]{2,65})\\)", IC)
-              private val bad = Regex("^(your|the|my|account|a/c|acct|etb|birr|download|receipt|click|here|you|me|us|branch|atm|pos)\\b", IC)
-              private val phone = Regex("\\b(?:\\+?251|0)?[79]\\d{8}\\b")
-              private val amh = Regex("(?:ከ|ለ)\\s*([^\\s,0-9]+(?:\\s[^\\s,0-9]+){0,2})")
-
-              // Add a bank by adding one line here. Banks not in this list are still accepted automatically
-              // (named after the SMS sender) as long as the message looks like a completed transaction.
-              private val known = listOf(
-                  "CBO" to Regex("cooperative bank of oromia|oromia cooperative|\\bcbo\\b|coopbank|coop bank|ኦሮሚያ ህብረት"),
-                  "CBE" to Regex("commercial bank|\\bcbe\\b|cbebirr|cbe\\.com\\.et|ንግድ ባንክ"),
-                  "Telebirr" to Regex("telebirr|ethio ?telecom|ቴሌብር"),
-                  "Abyssinia" to Regex("abyssinia|\\bboa\\b|አቢሲኒያ"),
-                  "Awash" to Regex("awash|አዋሽ"), "Dashen" to Regex("dashen|ዳሽን"),
-                  "Hibret" to Regex("hibret|ሕብረት"), "Wegagen" to Regex("wegagen|ወጋገን"),
-                  "Zemen" to Regex("zemen"), "Nib" to Regex("\\bnib\\b"), "Bunna" to Regex("bunna"),
-                  "Enat" to Regex("\\benat\\b"), "Amhara" to Regex("amhara bank"), "Abay" to Regex("abay bank"),
-                  "Berhan" to Regex("berhan"), "Lion" to Regex("lion international|lion bank"),
-                  "Oromia" to Regex("oromia bank|oromia international"), "Hijra" to Regex("hijra"),
-                  "Zamzam" to Regex("zamzam"), "Siinqee" to Regex("siinqee|siinqe"), "Global" to Regex("global bank"),
-                  "Ahadu" to Regex("ahadu"), "M-PESA" to Regex("m-?pesa")
-              )
-
-              fun isNonTransactionNotification(raw: String): Boolean {
-                  val full = ws.replace(raw, " ").trim()
-                  if (nonTxNotice.containsMatchIn(full)) return true
-                  val clean = footer.replace(full, "").trim()
-                  return !completedInc.containsMatchIn(clean) && !completedExp.containsMatchIn(clean)
-              }
-
-              fun tidy(s: String): String {
-                  val t = s.trim().trim('.', ',', '-', ' ').replace(ws, " ")
-                  val caps = t.any { it in 'A'..'Z' } && t == t.uppercase()
-                  return if (caps) t.lowercase().split(' ').joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } } else t
-              }
-              fun normPhone(raw: String): String {
-                  val d = raw.filter { it.isDigit() }
-                  return when { d.startsWith("251") && d.length == 12 -> "0" + d.substring(3); d.length == 9 -> "0$d"; else -> d }
-              }
-              private fun acctSuffix(t: String): String {
-                  val raw = ownAcct1.find(t)?.groupValues?.get(1) ?: ownAcct2.find(t)?.groupValues?.get(1) ?: return ""
-                  val d = raw.filter { it.isDigit() }
-                  return if (d.length >= 4) "..${d.takeLast(4)}" else ""
-              }
-              private fun bankOf(addr: String, l: String, t: String): String? {
-                  val a = addr.trim()
-                  if (a == "127") return "Telebirr"
-                  val al = a.lowercase(Locale.ROOT)
-                  known.firstOrNull { it.second.containsMatchIn(al) }?.let { return it.first }
-                  known.firstOrNull { it.second.containsMatchIn(l) }?.let { return it.first }
-                  if (teleRef.containsMatchIn(t)) return "Telebirr"
-                  if (cbeRef.containsMatchIn(t)) return "CBE"
-                  if (!generic.containsMatchIn(l)) return null
-                  withBank.find(t)?.groupValues?.get(1)?.trim()?.takeIf { it.length in 2..24 }?.let { return it }
-                  if (a.any { it.isLetter() }) return a.take(14)
-                  return "ሌላ ባንክ"
-              }
-              private fun person(t: String, income: Boolean): String {
-                  val dir = if (income) "from" else "to"
-                  for (m in acctName.findAll(t)) {
-                      val n = m.groupValues[2].trim()
-                      if (m.groupValues[1].lowercase(Locale.ROOT) == dir && n.any { it.isLetter() }) return tidy(n)
-                  }
-                  if (!income) teleToBank.find(t)?.groupValues?.get(1)?.trim()?.takeIf { it.any { c -> c.isLetter() } }?.let { return tidy(it) }
-                  for (m in (if (income) fromRe else toRe).findAll(t)) {
-                      val n = m.groupValues[1].trim()
-                      if (n.length > 1 && !bad.containsMatchIn(n)) return tidy(n)
-                  }
-                  phone.find(t)?.let { return normPhone(it.value) }
-                  amh.find(t)?.let { return it.groupValues[1].trim() }
-                  return ""
-              }
-
-              fun parse(raw: String, addr: String, ts: Long): Tx? {
-                  val full = ws.replace(raw, " ").trim()
-                  if (nonTxNotice.containsMatchIn(full)) return null
-                  val t = footer.replace(full, "").trim()
-                  if (t.length < 15) return null
-                  val l = "$addr $full".lowercase(Locale.ROOT)
-                  val lt = "$addr $t".lowercase(Locale.ROOT)
-                  val bank = bankOf(addr, l, t) ?: return null
-                  val i = completedInc.find(lt); val e = completedExp.find(lt)
-                  if (i == null && e == null) return null
-                  val income = e == null || (i != null && i.range.first < e.range.first)
-                  val a = amt.find(t) ?: return null
-                  val amount = a.groupValues[1].ifEmpty { a.groupValues[2] }.replace(",", "").toDoubleOrNull() ?: return null
-                  if (amount <= 0.0) return null
-                  val balance = bal.find(t)?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull()
-                  val who = person(t, income).ifEmpty { if (income) NO_SENDER else NO_RECEIVER }
-                  val ref = (ref1.find(t) ?: ref2.find(t))?.groupValues?.get(1)?.uppercase(Locale.ROOT)
-                      ?: rcpt.find(full)?.groupValues?.get(1)?.uppercase(Locale.ROOT)
-                      ?: "SMS-" + Math.abs(t.hashCode()).toString(36).uppercase(Locale.ROOT)
-                  return Tx(bank = bank, accountId = acctSuffix(t), income = income, amount = amount, balance = balance, person = who, ts = ts, ref = ref, body = raw)
-              }
-          }
-
-          object Resolver {
-              private val cache = HashMap<String, String?>()
-              private val onlyPhone = Regex("^0?[79]\\d{8}$")
-              fun fix(c: Context, t: Tx): Tx {
-                  if (!onlyPhone.matches(t.person)) return t
-                  val name = cache.getOrPut(t.person) {
-                      try {
-                          val u = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(t.person))
-                          c.contentResolver.query(u, arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME), null, null, null)?.use {
-                              if (it.moveToFirst()) it.getString(0) else null
-                          }
-                      } catch (e: Exception) { null }
-                  }
-                  return if (name != null) t.copy(person = name) else t
-              }
-          }
-
-          // ===================== 6. SMS RECEIVER & SCANNER =====================
-          class SmsReceiver : BroadcastReceiver() {
-              override fun onReceive(c: Context, i: Intent) {
-                  if (i.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
-                  val msgs = Telephony.Sms.Intents.getMessagesFromIntent(i) ?: return
-                  val pr = goAsync(); val app = c.applicationContext
-                  thread {
-                      try {
-                          Repo.init(app)
-                          msgs.groupBy { it.displayOriginatingAddress ?: "" }.forEach { (addr, l) ->
-                              val body = l.joinToString("") { it.displayMessageBody ?: "" }
-                              Parser.parse(body, addr, l.first().timestampMillis)?.let { Repo.add(listOf(Resolver.fix(app, it))) }
-                          }
-                      } finally { pr.finish() }
-                  }
-              }
-          }
-
-          const val PV = 6  // bump to force one clean re-read of the inbox
-
-          object Scanner {
-              suspend fun run(c: Context, full: Boolean = false): Int = withContext(Dispatchers.IO) {
-                  Repo.init(c)
-                  val sp = c.getSharedPreferences("asne", Context.MODE_PRIVATE)
-                  val now = System.currentTimeMillis()
-                  var last = sp.getLong("last", 0L)
-                  if (full || sp.getInt("pv", 0) != PV) { last = 0L; Repo.purgeFalsePositives() }
-                  val from = if (last == 0L) 0L else minOf(last, now) - 7 * 86400000L
-                  var max = 0L
-                  val out = ArrayList<Tx>()
-                  try {
-                      c.contentResolver.query(Uri.parse("content://sms/inbox"), arrayOf("address", "body", "date"),
-                          "date>?", arrayOf(from.toString()), "date DESC")?.use { cur ->
-                          while (cur.moveToNext()) {
-                              val d = cur.getLong(2)
-                              if (d <= now + 3600_000L && d > max) max = d
-                              Parser.parse(cur.getString(1) ?: "", cur.getString(0) ?: "", d)?.let { out.add(Resolver.fix(c, it)) }
-                          }
-                      }
-                  } catch (e: SecurityException) { return@withContext 0 }
-                  val n = Repo.add(out)
-                  if (max > 0L) sp.edit().putLong("last", max).putInt("pv", PV).apply()
-                  n
-              }
-          }
-
-          // ===================== 7. HELPERS =====================
-          val Green = Color(0xFF059669)
-          val Red = Color(0xFFE11D48)
-          val Ink = Color(0xFF0F172A)
-          val Bg = Color(0xFFF4F6F8)
-          private val dFmt = SimpleDateFormat("d MMM yyyy", Locale.US)
-          private val tFmt = SimpleDateFormat("HH:mm", Locale.US)
-
-          fun etb(v: Double) = String.format(Locale.US, "%,.2f", v)
-          fun dayKey(ts: Long): String {
-              val d = dFmt.format(Date(ts)); val now = System.currentTimeMillis()
-              return when (d) { dFmt.format(Date(now)) -> "ዛሬ"; dFmt.format(Date(now - 86400000L)) -> "ትናንት"; else -> d }
-          }
-          fun monthRange(offset: Int): Triple<Long, Long, String> {
-              val c = Calendar.getInstance().apply {
-                  set(Calendar.DAY_OF_MONTH, 1); set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-                  add(Calendar.MONTH, offset)
-              }
-              val s = c.timeInMillis
-              val label = SimpleDateFormat("MMMM yyyy", Locale.US).format(c.time)
-              c.add(Calendar.MONTH, 1)
-              return Triple(s, c.timeInMillis, label)
-          }
-          fun bankName(b: String) = when (b) {
-              "CBE" -> "ንግድ ባንክ"; "Telebirr" -> "ቴሌብር"; "CBO" -> "ኦሮሚያ ኅብረት (CBO)"; "Abyssinia" -> "አቢሲኒያ"; "Awash" -> "አዋሽ"
-              "Dashen" -> "ዳሽን"; "Hibret" -> "ሕብረት"; "Wegagen" -> "ወጋገን"; "Zemen" -> "ዘመን"; "Nib" -> "ንብ"; "Bunna" -> "ቡና"
-              "Enat" -> "እናት"; "Amhara" -> "አማራ"; "Abay" -> "አባይ"; "Oromia" -> "ኦሮሚያ"; else -> b
-          }
-          fun grad(a: Long, b: Long) = Brush.linearGradient(listOf(Color(a), Color(b)))
-          private val palette = listOf(grad(0xFF0F766E, 0xFF134E4A), grad(0xFFBE185D, 0xFF831843), grad(0xFF4338CA, 0xFF1E1B4B),
-              grad(0xFFB45309, 0xFF78350F), grad(0xFF0369A1, 0xFF0C4A6E), grad(0xFF15803D, 0xFF14532D))
-          fun bankBrush(b: String) = when (b) {
-              "CBE" -> grad(0xFF6B21A8, 0xFF312E81); "Telebirr" -> grad(0xFF0284C7, 0xFF059669); "CBO" -> grad(0xFF15803D, 0xFFCA8A04)
-              "Abyssinia" -> grad(0xFFD97706, 0xFFB45309); "Awash" -> grad(0xFF1E40AF, 0xFFEA580C); "Dashen" -> grad(0xFF172554, 0xFF1E3A8A)
-              else -> palette[Math.abs(b.hashCode() % palette.size)]
-          }
-          fun bankTag(b: String) = when (b) { "Telebirr" -> "TB"; "Abyssinia" -> "BoA"; "ጥሬ ገንዘብ" -> "💵"; else -> if (b.length <= 4) b else b.take(2) }
-
-          data class WalletSummary(val walletKey: String, val bank: String, val label: String, val balance: Double, val txCount: Int)
-
-          private fun runningBalance(listDesc: List<Tx>): Double {
-              val k = listDesc.indexOfFirst { it.balance != null }
-              if (k == -1) return listDesc.sumOf { if (it.income) it.amount else -it.amount }
-              var b = listDesc[k].balance!!
-              for (i in (k - 1) downTo 0) b += if (listDesc[i].income) listDesc[i].amount else -listDesc[i].amount
-              return b
-          }
-
-          // Groups transactions into wallets (one per bank, or per account when a bank has several accounts)
-          class WalletIndex(all: List<Tx>) {
-              private val withAcct = all.filter { it.accountId.isNotBlank() }.groupBy { it.bank }
-              private val mains = withAcct.mapValues { (_, l) -> l.groupingBy { it.accountId }.eachCount().maxByOrNull { it.value }!!.key }
-              private val multi = withAcct.filter { (_, l) -> l.map { it.accountId }.distinct().size > 1 }.keys
-              fun keyOf(t: Tx): String = if (t.bank in multi) t.bank + "|" + t.accountId.ifBlank { mains[t.bank] ?: "" } else t.bank
-              val wallets: List<WalletSummary> = all.groupBy { keyOf(it) }.map { (k, l) ->
-                  val b = l.first().bank
-                  val acct = if (k.contains("|")) k.substringAfter("|") else (l.firstOrNull { it.accountId.isNotBlank() }?.accountId ?: "")
-                  WalletSummary(k, b, bankName(b) + (if (acct.isNotBlank()) " · $acct" else ""), runningBalance(l), l.size)
-              }
-          }
-
-          fun exportToCsv(c: Context, all: List<Tx>) {
-              try {
-                  val dir = c.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: c.filesDir
-                  val f = File(dir, "AsneBirr_${SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())}.csv")
-                  val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
-                  val sb = StringBuilder("\uFEFFDate,Bank,Account,Type,Counterparty,Category,Amount_ETB,Balance_ETB,Ref\n")
-                  for (t in all) {
-                      val p = t.person.replace("\"", "\"\"")
-                      sb.append("\"${fmt.format(Date(t.ts))}\",\"${t.bank}\",\"${t.accountId}\",\"${if (t.income) "Income" else "Expense"}\",\"$p\",\"${t.category}\",${if (t.income) t.amount else -t.amount},${t.balance ?: ""},\"${t.ref}\"\n")
-                  }
-                  f.writeText(sb.toString())
-                  Toast.makeText(c, "ሪፖርቱ ተቀምጧል: ${f.name}", Toast.LENGTH_LONG).show()
-                  if (sb.length < 200_000) {
-                      val share = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_SUBJECT, f.name); putExtra(Intent.EXTRA_TEXT, sb.toString()) }
-                      c.startActivity(Intent.createChooser(share, "ሪፖርት ላክ").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                  }
-              } catch (e: Exception) { Toast.makeText(c, "CSV ማውጣት አልተቻለም", Toast.LENGTH_SHORT).show() }
-          }
-
-          fun hasSms(c: Context) =
-              ContextCompat.checkSelfPermission(c, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED &&
-              ContextCompat.checkSelfPermission(c, Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
-
-          class MainActivity : ComponentActivity() {
-              override fun onCreate(savedInstanceState: Bundle?) {
-                  super.onCreate(savedInstanceState)
-                  Repo.init(applicationContext)
-                  LicenseManager.ensureFirstInstallRecorded(applicationContext)
-                  setContent {
-                      MaterialTheme(colorScheme = lightColorScheme(primary = Green, background = Bg, surface = Color.White)) { AsneApp() }
-                  }
-              }
-          }
-
-          // ===================== 8. SCREENS =====================
-          @Composable
-          fun AsneApp() {
-              val ctx = LocalContext.current
-              val scope = rememberCoroutineScope()
-              val all by Repo.items.collectAsState()
-              var tab by remember { mutableIntStateOf(0) }
-              var walletFilter by remember { mutableStateOf("") }
-              var open by remember { mutableStateOf<Tx?>(null) }
-              var showManual by remember { mutableStateOf(false) }
-              var showLicense by remember { mutableStateOf(false) }
-              var menu by remember { mutableStateOf(false) }
-              var lic by remember { mutableStateOf(LicenseManager.getStatus(ctx)) }
-              var perm by remember { mutableStateOf(hasSms(ctx)) }
-              var busy by remember { mutableStateOf(false) }
-
-              fun sync(quiet: Boolean = false, full: Boolean = false) {
-                  if (busy || !lic.isAllowed) return
-                  scope.launch {
-                      busy = true
-                      val n = Scanner.run(ctx, full)
-                      busy = false
-                      if (!quiet || n > 0) Toast.makeText(ctx, if (n > 0) "$n አዲስ ዝውውሮች ተመዝግበዋል" else "ሁሉም ተዘምኗል", Toast.LENGTH_SHORT).show()
-                  }
-              }
-              val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-                  perm = hasSms(ctx); if (perm) sync(false, true)
-              }
-              val askPerm = { launcher.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_CONTACTS)) }
-              val owner = LocalLifecycleOwner.current
-              DisposableEffect(owner) {
-                  val ob = LifecycleEventObserver { _, e ->
-                      if (e == Lifecycle.Event.ON_RESUME) {
-                          lic = LicenseManager.getStatus(ctx); perm = hasSms(ctx)
-                          if (perm && lic.isAllowed) sync(true)
-                      }
-                  }
-                  owner.lifecycle.addObserver(ob)
-                  onDispose { owner.lifecycle.removeObserver(ob) }
-              }
-
-              if (!lic.isAllowed) {
-                  SubscriptionLockScreen(LicenseManager.getDeviceCode(ctx)) { code ->
-                      val (ok, msg) = LicenseManager.activateCode(ctx, code)
-                      Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
-                      if (ok) lic = LicenseManager.getStatus(ctx)
-                  }
-                  return
-              }
-
-              Scaffold(
-                  containerColor = Bg,
-                  topBar = {
-                      Surface(color = Color.White, shadowElevation = 2.dp) {
-                          Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-                              verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                              Column {
-                                  Row(verticalAlignment = Alignment.CenterVertically) {
-                                      Text("አስኔ ብር", fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, color = Green)
-                                      if (lic.isTrial) {
-                                          Spacer(Modifier.width(8.dp))
-                                          Surface(color = Color(0xFFFEF3C7), shape = RoundedCornerShape(50)) {
-                                              Text("ሙከራ ${lic.daysRemaining} ቀን", color = Color(0xFF92400E), fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                                                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
-                                          }
-                                      }
-                                  }
-                                  Text("የባንክ ገቢና ወጪ መከታተያ", fontSize = 11.sp, color = Color.Gray)
-                              }
-                              Row(verticalAlignment = Alignment.CenterVertically) {
-                                  IconButton(onClick = { if (perm) sync() else askPerm() }) {
-                                      if (busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-                                      else Icon(Icons.Filled.Sync, "አመሳስል", tint = Green)
-                                  }
-                                  Box {
-                                      IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "ምናሌ") }
-                                      DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                                          DropdownMenuItem(text = { Text("ሙሉ ቅኝት (ሁሉንም SMS እንደገና አንብብ)") }, leadingIcon = { Icon(Icons.Filled.History, null) },
-                                              onClick = { menu = false; if (perm) sync(false, true) else askPerm() })
-                                          DropdownMenuItem(text = { Text("ሪፖርት (CSV) አውጣ") }, leadingIcon = { Icon(Icons.Filled.Download, null) },
-                                              onClick = { menu = false; exportToCsv(ctx, all) })
-                                          DropdownMenuItem(text = { Text("ፈቃድ / ሰብስክሪፕሽን") }, leadingIcon = { Icon(Icons.Filled.VpnKey, null) },
-                                              onClick = { menu = false; showLicense = true })
-                                      }
-                                  }
-                              }
-                          }
-                      }
-                  },
-                  floatingActionButton = {
-                      if (tab != 2) ExtendedFloatingActionButton(
-                          text = { Text("አዲስ ዝውውር", fontWeight = FontWeight.Bold) },
-                          icon = { Icon(Icons.Filled.Add, null) },
-                          onClick = { showManual = true }, containerColor = Green, contentColor = Color.White)
-                  },
-                  bottomBar = {
-                      NavigationBar(containerColor = Color.White) {
-                          listOf(Icons.Filled.Home to "ዋና", Icons.Filled.List to "ዝውውሮች", Icons.Filled.BarChart to "ሪፖርት").forEachIndexed { i, (ic, lb) ->
-                              NavigationBarItem(selected = tab == i, onClick = { tab = i }, icon = { Icon(ic, lb) }, label = { Text(lb, fontSize = 11.sp) },
-                                  colors = NavigationBarItemDefaults.colors(indicatorColor = Color(0xFFD1FAE5), selectedIconColor = Green, selectedTextColor = Green))
-                          }
-                      }
-                  }
-              ) { pad ->
-                  Column(Modifier.fillMaxSize().padding(pad)) {
-                      if (!perm && all.isNotEmpty()) {
-                          Surface(color = Color(0xFFFEF3C7), modifier = Modifier.fillMaxWidth().clickable { askPerm() }) {
-                              Text("⚠ SMS ፈቃድ የለም — አዲስ ዝውውሮች አይገቡም። ለመፍቀድ ይንኩ", fontSize = 12.sp, color = Color(0xFF92400E), modifier = Modifier.padding(10.dp))
-                          }
-                      }
-                      when (tab) {
-                          0 -> Home(all, perm, { askPerm() }, { sync() }, { walletFilter = it; tab = 1 }, { walletFilter = ""; tab = 1 }, { open = it })
-                          1 -> Ledger(all, walletFilter, { walletFilter = it }, { open = it })
-                          else -> Report(all)
-                      }
-                  }
-              }
-              open?.let { Detail(it) { open = null } }
-              if (showManual) ManualTx(all.map { it.bank }.distinct()) { showManual = false }
-              if (showLicense) LicenseAndAdminDialog(lic, { lic = LicenseManager.getStatus(ctx) }) { showLicense = false }
-          }
-
-          @Composable
-          fun SubscriptionLockScreen(deviceCode: String, onActivate: (String) -> Unit) {
-              val ctx = LocalContext.current
-              var code by remember { mutableStateOf("") }
-              Box(Modifier.fillMaxSize().background(grad(0xFF0F172A, 0xFF064E3B)).padding(24.dp), contentAlignment = Alignment.Center) {
-                  Card(shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = Color.White), modifier = Modifier.fillMaxWidth()) {
-                      Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                          Icon(Icons.Filled.Lock, null, tint = Color(0xFFD97706), modifier = Modifier.size(48.dp))
-                          Spacer(Modifier.height(12.dp))
-                          Text("የ7 ቀን ነጻ ሙከራ ጊዜ አብቅቷል", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = Ink, textAlign = TextAlign.Center)
-                          Spacer(Modifier.height(6.dp))
-                          Text("መጠቀም ለመቀጠል የስልክ መለያ ኮዱን ለባለቤቱ ልከው የሰብስክሪፕሽን ኮድ ይቀበሉ።", fontSize = 12.sp, color = Color.Gray, textAlign = TextAlign.Center)
-                          Spacer(Modifier.height(16.dp))
-                          Surface(color = Color(0xFFF1F5F9), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().clickable {
-                              (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Device ID", deviceCode))
-                              Toast.makeText(ctx, "ተቀድቷል: $deviceCode", Toast.LENGTH_SHORT).show()
-                          }) {
-                              Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                  Column { Text("የስልክ መለያ (Device ID)", fontSize = 11.sp, color = Color.Gray); Text(deviceCode, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = Green) }
-                                  Icon(Icons.Filled.ContentCopy, "Copy", tint = Green)
-                              }
-                          }
-                          Spacer(Modifier.height(14.dp))
-                          OutlinedTextField(code, { code = it }, label = { Text("የሰብስክሪፕሽን ኮድ") }, placeholder = { Text("30D-8F9A2C") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                          Spacer(Modifier.height(14.dp))
-                          Button(onClick = { onActivate(code) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = Green)) {
-                              Text("ክፈት (Activate)", fontWeight = FontWeight.Bold)
-                          }
-                      }
-                  }
-              }
-          }
-
-          @Composable
-          fun LicenseAndAdminDialog(lic: LicenseManager.LicenseStatus, onChanged: () -> Unit, onClose: () -> Unit) {
-              val ctx = LocalContext.current
-              val myId = remember { LicenseManager.getDeviceCode(ctx) }
-              var isAdmin by remember { mutableStateOf(LicenseManager.isOwnerAdmin(ctx)) }
-              var input by remember { mutableStateOf("") }
-              var target by remember { mutableStateOf("") }
-              var plan by remember { mutableStateOf("30D") }
-              var key by remember { mutableStateOf("") }
-              AlertDialog(
-                  onDismissRequest = onClose,
-                  title = { Text("ፈቃድ / ሰብስክሪፕሽን", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
-                  confirmButton = { TextButton(onClick = onClose) { Text("ዝጋ") } },
-                  text = {
-                      Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                          Surface(color = Color(0xFFECFDF5), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
-                              Column(Modifier.padding(12.dp)) {
-                                  Text("ሁኔታ: ${lic.planLabel}", fontWeight = FontWeight.Bold, color = Color(0xFF065F46), fontSize = 13.sp)
-                                  Text("የስልክ መለያ: $myId", fontSize = 12.sp, color = Ink)
-                              }
-                          }
-                          if (!isAdmin) {
-                              OutlinedTextField(input, { input = it }, label = { Text("የሰብስክሪፕሽን ወይም የባለቤት ኮድ") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                              Button(onClick = {
-                                  val (ok, msg) = LicenseManager.activateCode(ctx, input)
-                                  Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
-                                  if (ok) { isAdmin = LicenseManager.isOwnerAdmin(ctx); onChanged() }
-                              }, modifier = Modifier.fillMaxWidth()) { Text("አረጋግጥ") }
-                          } else {
-                              Divider()
-                              Text("🔑 የኮድ ማመንጫ (ለባለቤት)", fontWeight = FontWeight.ExtraBold, color = Green, fontSize = 14.sp)
-                              OutlinedTextField(target, { target = it }, label = { Text("የደንበኛ Device ID (ASNE-XXXXXX)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                              Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                  listOf("30D" to "30 ቀን", "90D" to "3 ወር", "1YR" to "1 ዓመት", "LIF" to "ቋሚ").forEach { (c, l) ->
-                                      FilterChip(plan == c, { plan = c }, { Text(l, fontSize = 11.sp) })
-                                  }
-                              }
-                              Button(onClick = { if (target.isNotBlank()) key = LicenseManager.generateSubscriptionCode(target, plan) },
-                                  modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Ink)) { Text("ኮድ ፍጠር") }
-                              if (key.isNotEmpty()) {
-                                  Surface(color = Color(0xFFFEF3C7), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().clickable {
-                                      (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Key", key))
-                                      Toast.makeText(ctx, "ተቀድቷል: $key", Toast.LENGTH_SHORT).show()
-                                  }) {
-                                      Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                          Column { Text("ለመቅዳት ይንኩ", fontSize = 11.sp, color = Color(0xFF92400E)); Text(key, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = Ink) }
-                                          Icon(Icons.Filled.ContentCopy, null, tint = Color(0xFF92400E))
-                                      }
-                                  }
-                              }
-                          }
-                      }
-                  }
-              )
-          }
-
-          @Composable
-          fun BankBadge(bank: String, size: Int = 44) {
-              Box(Modifier.size(size.dp).clip(RoundedCornerShape(13.dp)).background(bankBrush(bank)), contentAlignment = Alignment.Center) {
-                  Text(bankTag(bank), color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
-              }
-          }
-
-          @Composable
-          fun EmptyCard(perm: Boolean, askPerm: () -> Unit, onSync: () -> Unit) {
-              Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                  Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                      Text("📭", fontSize = 40.sp)
-                      Spacer(Modifier.height(8.dp))
-                      Text("እስካሁን ምንም ዝውውር የለም", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-                      Text(if (perm) "የባንክ መልእክቶችዎን ለማንበብ ከታች ይጫኑ" else "SMS እንዲነበብ ፈቃድ ይስጡ፤ ሁሉም በራስ-ሰር ይመዘገባል", fontSize = 12.sp, color = Color.Gray, textAlign = TextAlign.Center)
-                      Spacer(Modifier.height(14.dp))
-                      Button(onClick = { if (perm) onSync() else askPerm() }, shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = Green)) {
-                          Text(if (perm) "አሁን አመሳስል" else "ፍቀድ እና ጀምር", fontWeight = FontWeight.Bold)
-                      }
-                  }
-              }
-          }
-
-          @Composable
-          fun TxRow(t: Tx, onClick: () -> Unit) {
-              val c = if (t.income) Green else Red
-              val parts = remember(t.person) { nameParts(t.person) }
-              val unknown = isUnknown(t.person)
-              Surface(shape = RoundedCornerShape(18.dp), color = Color.White, modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)) {
-                  Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                      Box {
-                          BankBadge(t.bank, 46)
-                          Box(Modifier.size(18.dp).align(Alignment.BottomEnd).clip(CircleShape).background(c), contentAlignment = Alignment.Center) {
-                              Icon(if (t.income) Icons.Filled.ArrowDownward else Icons.Filled.ArrowUpward, null, tint = Color.White, modifier = Modifier.size(12.dp))
-                          }
-                      }
-                      Spacer(Modifier.width(12.dp))
-                      Column(Modifier.weight(1f)) {
-                          Text(parts.first, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (unknown) Color.Gray else Ink)
-                          parts.second?.let { Text(it, fontSize = 12.sp, color = Color(0xFF475569), maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                          Text((if (t.income) "ላኪ" else "ተቀባይ") + " · " + bankName(t.bank) + " · " + tFmt.format(Date(t.ts)), fontSize = 11.sp, color = Color.Gray, maxLines = 1)
-                      }
-                      Spacer(Modifier.width(8.dp))
-                      Column(horizontalAlignment = Alignment.End) {
-                          Text((if (t.income) "+" else "-") + etb(t.amount), color = c, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
-                          if (t.category != "ያልተመደበ") Text(t.category, fontSize = 10.sp, color = Color.Gray)
-                      }
-                  }
-              }
-          }
-
-          @Composable
-          fun DayHeader(day: String, list: List<Tx>) {
-              val inn = list.filter { it.income }.sumOf { it.amount }
-              val out = list.filter { !it.income }.sumOf { it.amount }
-              Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                  Text(day, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color(0xFF64748B))
-                  Text((if (inn > 0) "+${etb(inn)}  " else "") + (if (out > 0) "-${etb(out)}" else ""), fontSize = 11.sp, color = Color.Gray)
-              }
-          }
-
-          @Composable
-          fun Home(all: List<Tx>, perm: Boolean, askPerm: () -> Unit, onSync: () -> Unit, onWallet: (String) -> Unit, onAll: () -> Unit, onOpen: (Tx) -> Unit) {
-              var hide by remember { mutableStateOf(false) }
-              val idx = remember(all) { WalletIndex(all) }
-              val (ms, me, _) = remember { monthRange(0) }
-              val mIn = remember(all) { all.filter { it.income && it.ts in ms until me }.sumOf { it.amount } }
-              val mOut = remember(all) { all.filter { !it.income && it.ts in ms until me }.sumOf { it.amount } }
-              val recent = remember(all) { all.take(10).groupBy { dayKey(it.ts) } }
-              fun m(v: Double) = if (hide) "••••••" else etb(v)
-              LazyColumn(contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                  item {
-                      Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(grad(0xFF0F172A, 0xFF065F46)).padding(20.dp)) {
-                          Column {
-                              Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                  Text("ጠቅላላ ቀሪ ሂሳብ", color = Color(0xFFCBD5E1), fontSize = 12.sp)
-                                  IconButton({ hide = !hide }, Modifier.size(28.dp)) { Icon(if (hide) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, "hide", tint = Color.White) }
-                              }
-                              Text(m(idx.wallets.sumOf { it.balance }), color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
-                              Text("ETB · በ ${idx.wallets.size} አካውንቶች", color = Color(0xFF6EE7B7), fontSize = 11.sp)
-                              Spacer(Modifier.height(14.dp))
-                              val r = (if (mIn + mOut > 0) (mIn / (mIn + mOut)).toFloat() else 0.5f).coerceIn(0.03f, 0.97f)
-                              Row(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))) {
-                                  Box(Modifier.weight(r).fillMaxHeight().background(Color(0xFF34D399)))
-                                  Box(Modifier.weight(1f - r).fillMaxHeight().background(Color(0xFFFB7185)))
-                              }
-                              Spacer(Modifier.height(8.dp))
-                              Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                  Column { Text("↓ ይህ ወር ገቢ", color = Color(0xFF6EE7B7), fontSize = 11.sp); Text("+" + m(mIn), color = Color.White, fontWeight = FontWeight.Bold) }
-                                  Column(horizontalAlignment = Alignment.End) { Text("↑ ይህ ወር ወጪ", color = Color(0xFFFDA4AF), fontSize = 11.sp); Text("-" + m(mOut), color = Color.White, fontWeight = FontWeight.Bold) }
-                              }
-                          }
-                      }
-                  }
-                  if (all.isEmpty()) item { EmptyCard(perm, askPerm, onSync) }
-                  if (idx.wallets.isNotEmpty()) item {
-                      Text("አካውንቶች", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = Ink, modifier = Modifier.padding(top = 4.dp, bottom = 6.dp))
-                      LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                          items(idx.wallets, key = { it.walletKey }) { w ->
-                              Box(Modifier.width(205.dp).clip(RoundedCornerShape(20.dp)).background(bankBrush(w.bank)).clickable { onWallet(w.walletKey) }.padding(14.dp)) {
-                                  Column {
-                                      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                          Text(w.label, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                          Text("${w.txCount}", color = Color.White.copy(alpha = .8f), fontSize = 11.sp)
-                                      }
-                                      Spacer(Modifier.height(8.dp))
-                                      Text(m(w.balance), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                                      Text("ETB", color = Color.White.copy(alpha = .75f), fontSize = 11.sp)
-                                  }
-                              }
-                          }
-                      }
-                  }
-                  if (all.isNotEmpty()) item {
-                      Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                          Text("የቅርብ ጊዜ ዝውውሮች", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = Ink)
-                          TextButton(onAll) { Text("ሁሉንም →", color = Green, fontWeight = FontWeight.Bold) }
-                      }
-                  }
-                  recent.forEach { (day, list) ->
-                      item(key = "h$day") { DayHeader(day, list) }
-                      items(list, key = { it.id }) { TxRow(it) { onOpen(it) } }
-                  }
-              }
-          }
-
-          @Composable
-          fun Ledger(all: List<Tx>, walletF: String, setWallet: (String) -> Unit, onOpen: (Tx) -> Unit) {
-              var q by remember { mutableStateOf("") }
-              var kind by remember { mutableIntStateOf(0) }
-              val idx = remember(all) { WalletIndex(all) }
-              val filtered = remember(all, q, kind, walletF) {
-                  val s = q.trim().lowercase(Locale.ROOT)
-                  all.filter { t ->
-                      (walletF.isEmpty() || idx.keyOf(t) == walletF) && (kind == 0 || (kind == 1) == t.income) &&
-                          (s.isEmpty() || t.person.lowercase(Locale.ROOT).contains(s) || t.ref.lowercase(Locale.ROOT).contains(s) ||
-                              t.amount.toString().contains(s) || (nameParts(t.person).second?.contains(s) == true))
-                  }
-              }
-              val grouped = remember(filtered) { filtered.groupBy { dayKey(it.ts) } }
-              val inn = filtered.filter { it.income }.sumOf { it.amount }
-              val out = filtered.filter { !it.income }.sumOf { it.amount }
-              Column(Modifier.fillMaxSize()) {
-                  OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), singleLine = true,
-                      placeholder = { Text("በስም (አማርኛ/English)፣ Ref ወይም መጠን ፈልግ", fontSize = 13.sp) },
-                      leadingIcon = { Icon(Icons.Filled.Search, null) },
-                      trailingIcon = { if (q.isNotEmpty()) IconButton({ q = "" }) { Icon(Icons.Filled.Close, "clear") } },
-                      shape = RoundedCornerShape(16.dp),
-                      colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Color.White, focusedContainerColor = Color.White))
-                  LazyRow(contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                      listOf("ሁሉም", "ገቢ", "ወጪ").forEachIndexed { i, l -> item { FilterChip(kind == i, { kind = i }, { Text(l) }) } }
-                      item { FilterChip(walletF.isEmpty(), { setWallet("") }, { Text("ሁሉም አካውንት") }) }
-                      items(idx.wallets, key = { it.walletKey }) { w -> FilterChip(walletF == w.walletKey, { setWallet(w.walletKey) }, { Text(w.label) }) }
-                  }
-                  Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                      Text("${filtered.size} ዝውውር", fontSize = 12.sp, color = Color.Gray)
-                      Text("+${etb(inn)}   -${etb(out)}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Ink)
-                  }
-                  LazyColumn(contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                      grouped.forEach { (day, list) ->
-                          item(key = "h$day") { DayHeader(day, list) }
-                          items(list, key = { it.id }) { TxRow(it) { onOpen(it) } }
-                      }
-                      if (grouped.isEmpty()) item { Text("ምንም ዝውውር አልተገኘም", color = Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(16.dp)) }
-                  }
-              }
-          }
-
-          @Composable
-          fun BarList(title: String, rows: List<Pair<String, Double>>, color: Color) {
-              Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                  Column(Modifier.padding(16.dp)) {
-                      Text(title, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
-                      if (rows.isEmpty()) Text("መረጃ የለም", fontSize = 12.sp, color = Color.Gray)
-                      val mx = rows.maxOfOrNull { it.second } ?: 1.0
-                      rows.forEach { (n, v) ->
-                          Spacer(Modifier.height(10.dp))
-                          Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                              Text(n, Modifier.weight(1f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                              Text(etb(v), fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                          }
-                          Box(Modifier.padding(top = 4.dp).fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(color.copy(alpha = .12f))) {
-                              Box(Modifier.fillMaxWidth((v / mx).toFloat()).fillMaxHeight().background(color))
-                          }
-                      }
-                  }
-              }
-          }
-
-          @Composable
-          fun StatCard(label: String, value: String, color: Color, modifier: Modifier) {
-              Surface(shape = RoundedCornerShape(16.dp), color = Color.White, modifier = modifier) {
-                  Column(Modifier.padding(12.dp)) {
-                      Text(label, fontSize = 11.sp, color = Color.Gray)
-                      Text(value, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = color, maxLines = 1)
-                  }
-              }
-          }
-
-          @Composable
-          fun Report(all: List<Tx>) {
-              val ctx = LocalContext.current
-              var offset by remember { mutableIntStateOf(0) }
-              val (start, end, label) = remember(offset) { monthRange(offset) }
-              val month = remember(all, offset) { all.filter { it.ts in start until end } }
-              val inn = month.filter { it.income }.sumOf { it.amount }
-              val out = month.filter { !it.income }.sumOf { it.amount }
-              fun top(l: List<Tx>, key: (Tx) -> String) = l.groupBy(key).mapValues { (_, v) -> v.sumOf { it.amount } }.toList().sortedByDescending { it.second }.take(6)
-              LazyColumn(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                  item {
-                      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                          IconButton({ offset-- }) { Icon(Icons.Filled.ChevronLeft, "ቀዳሚ ወር") }
-                          Text(label, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-                          IconButton({ offset++ }, enabled = offset < 0) { Icon(Icons.Filled.ChevronRight, "ቀጣይ ወር") }
-                      }
-                  }
-                  item {
-                      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                          StatCard("ገቢ", "+" + etb(inn), Green, Modifier.weight(1f))
-                          StatCard("ወጪ", "-" + etb(out), Red, Modifier.weight(1f))
-                          StatCard("የተጣራ", etb(inn - out), if (inn >= out) Green else Red, Modifier.weight(1f))
-                      }
-                  }
-                  item { BarList("ወጪ በምድብ", top(month.filter { !it.income }) { it.category }, Red) }
-                  item { BarList("ከማን ብዙ ገባ", top(month.filter { it.income && !isUnknown(it.person) }) { nameParts(it.person).first }, Green) }
-                  item { BarList("ለማን ብዙ ወጣ", top(month.filter { !it.income && !isUnknown(it.person) }) { nameParts(it.person).first }, Color(0xFFF59E0B)) }
-                  item { BarList("እንቅስቃሴ በባንክ", top(month) { bankName(it.bank) }, Color(0xFF6366F1)) }
-                  item {
-                      Button(onClick = { exportToCsv(ctx, all) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) {
-                          Icon(Icons.Filled.Download, null); Spacer(Modifier.width(8.dp)); Text("ሙሉ ሪፖርት (CSV) አውጣ")
-                      }
-                  }
-              }
-          }
-
-          @Composable
-          fun Detail(t: Tx, onClose: () -> Unit) {
-              val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-              var name by remember(t.id) { mutableStateOf(if (isUnknown(t.person)) "" else nameParts(t.person).first) }
-              var cat by remember(t.id) { mutableStateOf(t.category) }
-              var confirmDel by remember { mutableStateOf(false) }
-              val c = if (t.income) Green else Red
-              ModalBottomSheet(onDismissRequest = onClose, sheetState = state, containerColor = Color.White) {
-                  Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                      Row(verticalAlignment = Alignment.CenterVertically) {
-                          BankBadge(t.bank, 48)
-                          Spacer(Modifier.width(12.dp))
-                          Column {
-                              Text((if (t.income) "+" else "-") + etb(t.amount) + " ETB", color = c, fontWeight = FontWeight.ExtraBold, fontSize = 24.sp)
-                              Text(bankName(t.bank) + (if (t.accountId.isNotBlank()) " ${t.accountId}" else "") + " · " + dFmt.format(Date(t.ts)) + " " + tFmt.format(Date(t.ts)), fontSize = 12.sp, color = Color.Gray)
-                          }
-                      }
-                      OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true,
-                          label = { Text(if (t.income) "ማን ላከ (ላኪ)" else "ለማን ተላከ (ተቀባይ)") })
-                      Text("ምድብ", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                      FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                          CATS.forEach { k -> FilterChip(cat == k, { cat = k }, { Text(k) }) }
-                      }
-                      Text("Ref: ${t.ref}", fontSize = 12.sp, color = Color.Gray)
-                      if (t.balance != null) Text("ቀሪ ሂሳብ: ${etb(t.balance)} ETB", fontSize = 12.sp, color = Color.Gray)
-                      if (t.body.isNotBlank()) Surface(color = Bg, shape = RoundedCornerShape(12.dp)) { Text(t.body, fontSize = 11.sp, color = Color.Gray, modifier = Modifier.padding(10.dp)) }
-                      Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                          OutlinedButton(onClick = { if (confirmDel) { Repo.remove(t.id); onClose() } else confirmDel = true },
-                              modifier = Modifier.weight(1f), colors = ButtonDefaults.outlinedButtonColors(contentColor = Red)) { Text(if (confirmDel) "እርግጠኛ ነዎት? ሰርዝ" else "ሰርዝ") }
-                          Button(onClick = { Repo.edit(t.id) { it.copy(person = name.trim().ifEmpty { it.person }, category = cat) }; onClose() },
-                              modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Green)) { Text("አስቀምጥ") }
-                      }
-                  }
-              }
-          }
-
-          @Composable
-          fun ManualTx(banks: List<String>, onClose: () -> Unit) {
-              val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-              var income by remember { mutableStateOf(false) }
-              var bank by remember { mutableStateOf("ጥሬ ገንዘብ") }
-              var amountStr by remember { mutableStateOf("") }
-              var person by remember { mutableStateOf("") }
-              var cat by remember { mutableStateOf(CATS[0]) }
-              val amt = amountStr.toDoubleOrNull() ?: 0.0
-              ModalBottomSheet(onDismissRequest = onClose, sheetState = state, containerColor = Color.White) {
-                  Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                      Text("አዲስ ዝውውር መዝግብ", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
-                      Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                          if (income) Button({ income = true }, Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Green)) { Text("＋ ገቢ") }
-                          else OutlinedButton({ income = true }, Modifier.weight(1f)) { Text("＋ ገቢ") }
-                          if (!income) Button({ income = false }, Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Red)) { Text("－ ወጪ") }
-                          else OutlinedButton({ income = false }, Modifier.weight(1f)) { Text("－ ወጪ") }
-                      }
-                      OutlinedTextField(amountStr, { amountStr = it }, Modifier.fillMaxWidth(), label = { Text("መጠን (ETB)") }, singleLine = true,
-                          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                      Text("ባንክ / ምንጭ", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                      FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                          (listOf("ጥሬ ገንዘብ") + banks).distinct().forEach { b -> FilterChip(bank == b, { bank = b }, { Text(bankName(b)) }) }
-                      }
-                      OutlinedTextField(person, { person = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(if (income) "ከማን / ምንጭ" else "ለማን / ምክንያት") })
-                      Text("ምድብ", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                      FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { CATS.forEach { k -> FilterChip(cat == k, { cat = k }, { Text(k) }) } }
-                      Button(onClick = {
-                          Repo.add(listOf(Tx(bank = bank, income = income, amount = amt, balance = null,
-                              person = person.trim().ifEmpty { if (income) NO_SENDER else NO_RECEIVER }, category = cat,
-                              ts = System.currentTimeMillis(), ref = "MAN-${System.currentTimeMillis()}")))
-                          onClose()
-                      }, enabled = amt > 0, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = Green)) {
-                          Text("አስቀምጥ", fontWeight = FontWeight.Bold)
-                      }
-                  }
-              }
-          }
-          EOF
-
-      - name: Build debug APK
-        run: gradle assembleDebug --no-daemon --stacktrace
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: AsneBirr-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+<!DOCTYPE html>
+<html lang="am"><head><meta charset="utf-8"><title>የግዢ አስተዳደር – መአዛ ባልትና</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="መአዛ ግዢ"><meta name="theme-color" content="#b4501e"><link rel="apple-touch-icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMAAAADACAIAAADdvvtQAAAFKklEQVR4nO3dMY4TWRSF4duIdbADhAaIWEDHJCQTsQLymQUMOSuYqJNJiVgAETRq9YYmKKlktd1N2cd+99z7/i9EWJRf/b6vXHY3V1/fvwjgVM+yDwC1ERAkBAQJAUFCQJAQECQEBAkBQUJAkBAQJAQECQFBQkCQEBAkBAQJAUFCQJAQECQEBAkBQUJAkBAQJAQECQFBQkCQEBAkBAQJAUFCQJAQECQEBAkBQUJAkBAQJAQEyfPsAzByfXO3/S9/+/PV5Y6kkKtpf8nmUblsMWdScwV09mgeM09MUwQ0rJt97UtqHlBiOrsaZ9QzIJNu9vUrqVtAtuns6pRRn4BKpLOrR0ZNbiSWqye2HfPfL/8YcCSK8jcSK6azWg7+sVHkX09Un0Cl61kdfBYl6om610A90nlgHUUP6vnn/lfG4WxScgtrWU9EXN/cvf38MfsojlNvC+taT0SUqydqTaDG6UTNeqLQBJq5HucL6hoBzVyPuQIBUY8z94Cox5z1faDG9ZyQjufdIN8JRD0lmAZEPfs818Q0oK46zZ6FY0CeL7Wz+PHXvyc/9u3nj4YrYxeQ4Rqdl9JQ+K2P10cZbqvjYze765s7n28zegXU0vfXLx/8yZeITx/ebHmsOK4GMLoP1GP87OfymKcb+m06JkPIJaCi9WzP5aCDDW2fOg4NsYUdQczlaf671UEWE8hz/Fw0l9WnD2++/Pfz3e39aQ9PH0L5AZnUMyaXx5wcUGQ3NOkWlptLJ8kBjRk/vXPJvS3UcAL1zsVN5kcZJlc/DSSupN1nYRNSrqDTNQyo9PkoJy0g9q/zylrPhhMII+UExPi5hJRVZQJBQkCQJAQ0YNJO+0Zs/C7GBEpWvXUCgoSAIBkdEG/gL23wCjOBIGkbUPWL0yraBoQxCAgSAsrUYJ8dGhBvwcYYuc5MIEg6B9Rgg/DXOSAMQECQEBAkBAQJAaXpcY3fPKAeJ8lZ84BwaQQECQFBQkA52lyc9Q+ozany1D8gQ52aHhpQ+q8UdTCgnpHrzASChICG6rR5LQgIkikCMnndmxzGeU0RkIOW9cT4gHgjdmmDV5gJNELX8RMENEDjeoKAIEoIKOUyKGsMDP53x68tEwgSArqg3lc/i5yAZngzP76elFVlAkGSFlDvITTJ+ImpJtCwkzrDpc9qooBwCZkBtdzFUsZP4koygSBJDqjZEJpt/ER6QJ1Mde28yg9o5Auo3zlOH+H5AYXBKugm3LwWFgFV12+wbecS0LAX07vb+x7n22H8hE9AUfZiaNrNa2EU0GBtRlEur4DGv7DEjCYfP+EWUJT6wiv1hGFAkdeQ/47mVk94BpRoe0b+tY1hGlDuS+23cbB5rUwDiuz1ctvRPOsJ54DCYNUOZjTP11W3sA4oPNYudxQ5rMAT3AMKjxVcR1H7nzQ9VoGAwmYdqWdfjYCiyGqeUZXne/X1/YvsYzhO+//6uUo6izITaFVrfY9V7tnVCygKrvJGFZ9XvS1sV5vtrGI6i5ITaFV33XeVfha1J9Cq6Cgqnc6i9gRaVTwTFY95X5MJtCoxinqks+gW0MI2o07pLHoGtDIpqV83q+YBLRIzapzOYoqAVsNKat/Naq6Adp09pnmi2TVvQPuOSmrOXPYRECRNbiQiCwFBQkCQEBAkBAQJAUFCQJAQECQEBAkBQUJAkBAQJAQECQFBQkCQEBAkBAQJAUFCQJAQECQEBAkBQUJAkBAQJAQECQFBQkCQEBAkBAQJAUFCQJAQECQEBAkBQfI/N7eOpDomOcsAAAAASUVORK5CYII="><link rel="icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMAAAADACAIAAADdvvtQAAAFKklEQVR4nO3dMY4TWRSF4duIdbADhAaIWEDHJCQTsQLymQUMOSuYqJNJiVgAETRq9YYmKKlktd1N2cd+99z7/i9EWJRf/b6vXHY3V1/fvwjgVM+yDwC1ERAkBAQJAUFCQJAQECQEBAkBQUJAkBAQJAQECQFBQkCQEBAkBAQJAUFCQJAQECQEBAkBQUJAkBAQJAQECQFBQkCQEBAkBAQJAUFCQJAQECQEBAkBQUJAkBAQJAQEyfPsAzByfXO3/S9/+/PV5Y6kkKtpf8nmUblsMWdScwV09mgeM09MUwQ0rJt97UtqHlBiOrsaZ9QzIJNu9vUrqVtAtuns6pRRn4BKpLOrR0ZNbiSWqye2HfPfL/8YcCSK8jcSK6azWg7+sVHkX09Un0Cl61kdfBYl6om610A90nlgHUUP6vnn/lfG4WxScgtrWU9EXN/cvf38MfsojlNvC+taT0SUqydqTaDG6UTNeqLQBJq5HucL6hoBzVyPuQIBUY8z94Cox5z1faDG9ZyQjufdIN8JRD0lmAZEPfs818Q0oK46zZ6FY0CeL7Wz+PHXvyc/9u3nj4YrYxeQ4Rqdl9JQ+K2P10cZbqvjYze765s7n28zegXU0vfXLx/8yZeITx/ebHmsOK4GMLoP1GP87OfymKcb+m06JkPIJaCi9WzP5aCDDW2fOg4NsYUdQczlaf671UEWE8hz/Fw0l9WnD2++/Pfz3e39aQ9PH0L5AZnUMyaXx5wcUGQ3NOkWlptLJ8kBjRk/vXPJvS3UcAL1zsVN5kcZJlc/DSSupN1nYRNSrqDTNQyo9PkoJy0g9q/zylrPhhMII+UExPi5hJRVZQJBQkCQJAQ0YNJO+0Zs/C7GBEpWvXUCgoSAIBkdEG/gL23wCjOBIGkbUPWL0yraBoQxCAgSAsrUYJ8dGhBvwcYYuc5MIEg6B9Rgg/DXOSAMQECQEBAkBAQJAaXpcY3fPKAeJ8lZ84BwaQQECQFBQkA52lyc9Q+ozany1D8gQ52aHhpQ+q8UdTCgnpHrzASChICG6rR5LQgIkikCMnndmxzGeU0RkIOW9cT4gHgjdmmDV5gJNELX8RMENEDjeoKAIEoIKOUyKGsMDP53x68tEwgSArqg3lc/i5yAZngzP76elFVlAkGSFlDvITTJ+ImpJtCwkzrDpc9qooBwCZkBtdzFUsZP4koygSBJDqjZEJpt/ER6QJ1Mde28yg9o5Auo3zlOH+H5AYXBKugm3LwWFgFV12+wbecS0LAX07vb+x7n22H8hE9AUfZiaNrNa2EU0GBtRlEur4DGv7DEjCYfP+EWUJT6wiv1hGFAkdeQ/47mVk94BpRoe0b+tY1hGlDuS+23cbB5rUwDiuz1ctvRPOsJ54DCYNUOZjTP11W3sA4oPNYudxQ5rMAT3AMKjxVcR1H7nzQ9VoGAwmYdqWdfjYCiyGqeUZXne/X1/YvsYzhO+//6uUo6izITaFVrfY9V7tnVCygKrvJGFZ9XvS1sV5vtrGI6i5ITaFV33XeVfha1J9Cq6Cgqnc6i9gRaVTwTFY95X5MJtCoxinqks+gW0MI2o07pLHoGtDIpqV83q+YBLRIzapzOYoqAVsNKat/Naq6Adp09pnmi2TVvQPuOSmrOXPYRECRNbiQiCwFBQkCQEBAkBAQJAUFCQJAQECQEBAkBQUJAkBAQJAQECQFBQkCQEBAkBAQJAUFCQJAQECQEBAkBQUJAkBAQJAQECQFBQkCQEBAkBAQJAUFCQJAQECQEBAkBQfI/N7eOpDomOcsAAAAASUVORK5CYII="><link rel="manifest" href="data:application/manifest+json;charset=utf-8,%7B%22name%22%3A%20%22%E1%88%98%E1%8A%A0%E1%8B%9B%20%E1%89%A3%E1%88%8D%E1%89%B5%E1%8A%93%20%E2%80%93%20%E1%8B%A8%E1%8C%8D%E1%8B%A2%20%E1%8A%A0%E1%88%B5%E1%89%B0%E1%8B%B3%E1%8B%B0%E1%88%AD%22%2C%20%22short_name%22%3A%20%22%E1%88%98%E1%8A%A0%E1%8B%9B%20%E1%8C%8D%E1%8B%A2%22%2C%20%22start_url%22%3A%20%22https%3A//claude.ai/artifact/UVHZa7scTh6FT29fSReWmh%22%2C%20%22display%22%3A%20%22standalone%22%2C%20%22background_color%22%3A%20%22%23faf6ef%22%2C%20%22theme_color%22%3A%20%22%23b4501e%22%2C%20%22icons%22%3A%20%5B%7B%22src%22%3A%20%22data%3Aimage/png%3Bbase64%2CiVBORw0KGgoAAAANSUhEUgAAAMAAAADACAIAAADdvvtQAAAFKklEQVR4nO3dMY4TWRSF4duIdbADhAaIWEDHJCQTsQLymQUMOSuYqJNJiVgAETRq9YYmKKlktd1N2cd%2B99z7/i9EWJRf/b6vXHY3V1/fvwjgVM%2ByDwC1ERAkBAQJAUFCQJAQECQEBAkBQUJAkBAQJAQECQFBQkCQEBAkBAQJAUFCQJAQECQEBAkBQUJAkBAQJAQECQFBQkCQEBAkBAQJAUFCQJAQECQEBAkBQUJAkBAQJAQEyfPsAzByfXO3/S9/%2B/PV5Y6kkKtpf8nmUblsMWdScwV09mgeM09MUwQ0rJt97UtqHlBiOrsaZ9QzIJNu9vUrqVtAtuns6pRRn4BKpLOrR0ZNbiSWqye2HfPfL/8YcCSK8jcSK6azWg7%2BsVHkX09Un0Cl61kdfBYl6om610A90nlgHUUP6vnn/lfG4WxScgtrWU9EXN/cvf38MfsojlNvC%2BtaT0SUqydqTaDG6UTNeqLQBJq5HucL6hoBzVyPuQIBUY8z94Cox5z1faDG9ZyQjufdIN8JRD0lmAZEPfs818Q0oK46zZ6FY0CeL7Wz%2BPHXvyc/9u3nj4YrYxeQ4Rqdl9JQ%2BK2P10cZbqvjYze765s7n28zegXU0vfXLx/8yZeITx/ebHmsOK4GMLoP1GP87OfymKcb%2Bm06JkPIJaCi9WzP5aCDDW2fOg4NsYUdQczlaf671UEWE8hz/Fw0l9WnD2%2B%2B/Pfz3e39aQ9PH0L5AZnUMyaXx5wcUGQ3NOkWlptLJ8kBjRk/vXPJvS3UcAL1zsVN5kcZJlc/DSSupN1nYRNSrqDTNQyo9PkoJy0g9q/zylrPhhMII%2BUExPi5hJRVZQJBQkCQJAQ0YNJO%2B0Zs/C7GBEpWvXUCgoSAIBkdEG/gL23wCjOBIGkbUPWL0yraBoQxCAgSAsrUYJ8dGhBvwcYYuc5MIEg6B9Rgg/DXOSAMQECQEBAkBAQJAaXpcY3fPKAeJ8lZ84BwaQQECQFBQkA52lyc9Q%2Bozany1D8gQ52aHhpQ%2Bq8UdTCgnpHrzASChICG6rR5LQgIkikCMnndmxzGeU0RkIOW9cT4gHgjdmmDV5gJNELX8RMENEDjeoKAIEoIKOUyKGsMDP53x68tEwgSArqg3lc/i5yAZngzP76elFVlAkGSFlDvITTJ%2BImpJtCwkzrDpc9qooBwCZkBtdzFUsZP4koygSBJDqjZEJpt/ER6QJ1Mde28yg9o5Auo3zlOH%2BH5AYXBKugm3LwWFgFV12%2BwbecS0LAX07vb%2Bx7n22H8hE9AUfZiaNrNa2EU0GBtRlEur4DGv7DEjCYfP%2BEWUJT6wiv1hGFAkdeQ/47mVk94BpRoe0b%2BtY1hGlDuS%2B23cbB5rUwDiuz1ctvRPOsJ54DCYNUOZjTP11W3sA4oPNYudxQ5rMAT3AMKjxVcR1H7nzQ9VoGAwmYdqWdfjYCiyGqeUZXne/X1/YvsYzhO%2B//6uUo6izITaFVrfY9V7tnVCygKrvJGFZ9XvS1sV5vtrGI6i5ITaFV33XeVfha1J9Cq6Cgqnc6i9gRaVTwTFY95X5MJtCoxinqks%2BgW0MI2o07pLHoGtDIpqV83q%2BYBLRIzapzOYoqAVsNKat/Naq6Adp09pnmi2TVvQPuOSmrOXPYRECRNbiQiCwFBQkCQEBAkBAQJAUFCQJAQECQEBAkBQUJAkBAQJAQECQFBQkCQEBAkBAQJAUFCQJAQECQEBAkBQUJAkBAQJAQECQFBQkCQEBAkBAQJAUFCQJAQECQEBAkBQfI/N7eOpDomOcsAAAAASUVORK5CYII%3D%22%2C%20%22sizes%22%3A%20%22192x192%22%2C%20%22type%22%3A%20%22image/png%22%7D%5D%7D">
+<style>
+:root{--bg:#faf6ef;--card:#fff;--tx:#2b2118;--mu:#7a6a5a;--ac:#b4501e;--ac2:#fbe9dc;--bd:#e6dccd;--ok:#2e7d4f;--bad:#b3261e;--warn:#b7791f;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1b1612;--card:#262019;--tx:#f3eadf;--mu:#a99887;--ac:#e8814a;--ac2:#3a2a1f;--bd:#3b3128;--ok:#5fbf86;--bad:#f2766d;--warn:#e3b04b;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#1b1612;--card:#262019;--tx:#f3eadf;--mu:#a99887;--ac:#e8814a;--ac2:#3a2a1f;--bd:#3b3128;--ok:#5fbf86;--bad:#f2766d;--warn:#e3b04b;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.5 "Noto Sans Ethiopic","Nyala",system-ui,sans-serif}
+header{padding:14px 16px 4px}h1{margin:0;font-size:20px;color:var(--ac)}h2{font-size:17px;margin:18px 0 8px}
+nav{display:flex;gap:6px;padding:8px 12px;position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);z-index:5;overflow-x:auto}
+nav button{flex:1;white-space:nowrap;border:1px solid var(--bd);background:var(--card);color:var(--tx);padding:9px 12px;border-radius:10px;font:inherit;cursor:pointer}
+nav button.on{background:var(--ac);color:#fff;border-color:var(--ac)}
+main{padding:8px 12px 40px;max-width:900px;margin:auto}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px;margin-bottom:10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.stat{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:10px}.stat b{display:block;font-size:20px}.stat span{color:var(--mu);font-size:13px}
+form{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;align-items:end}
+label{font-size:13px;color:var(--mu);display:block}
+input,select,textarea{width:100%;padding:9px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);font:inherit}
+.btn{background:var(--ac);color:#fff;border:0;padding:10px 14px;border-radius:8px;font:inherit;cursor:pointer}
+.btn.s{background:var(--ac2);color:var(--ac)}.x{background:none;border:0;color:var(--bad);cursor:pointer;font-size:18px}
+.tw{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:15px}th,td{padding:7px 6px;border-bottom:1px solid var(--bd);text-align:left;vertical-align:top}th{color:var(--mu);font-weight:500;font-size:13px}
+.r{text-align:right}.bad{color:var(--bad)}.ok{color:var(--ok)}.warn{color:var(--warn)}.mu{color:var(--mu);font-size:13px}
+.tag{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;background:var(--ac2);color:var(--ac)}
+.pend{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--bd)}.pend input{width:110px}
+a.l{color:var(--ac);cursor:pointer;text-decoration:underline}
+header{background:linear-gradient(135deg,#9c3f12,#d9743a);color:#fff;padding:20px 16px 18px;border-radius:0 0 24px 24px;box-shadow:0 4px 14px rgba(150,60,20,.25)}header h1{color:#fff;font-size:21px}header .mu{color:rgba(255,255,255,.85);min-height:18px}
+.card{box-shadow:0 2px 8px rgba(60,35,15,.07);border-radius:16px}
+.stat{border-radius:16px;box-shadow:0 2px 8px rgba(60,35,15,.07);border-top:4px solid var(--ac)}.stat:nth-child(2){border-top-color:var(--ok)}.stat:nth-child(3){border-top-color:var(--warn)}
+.btn{box-shadow:0 2px 6px rgba(180,80,30,.3);font-weight:600}.btn.s{box-shadow:none}
+nav button.on{box-shadow:0 2px 6px rgba(180,80,30,.35)}
+.qa{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}.qa button{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:12px 4px;font:inherit;font-weight:600;color:var(--tx);cursor:pointer;box-shadow:0 2px 8px rgba(60,35,15,.07)}.qa span{display:block;font-size:26px}
+.seg{display:flex;background:var(--ac2);border-radius:12px;padding:4px;margin:6px 0 10px}.seg button{flex:1;border:0;background:none;padding:10px;border-radius:9px;font:inherit;font-weight:600;color:var(--ac);cursor:pointer}.seg button.on{background:var(--ac);color:#fff}
+.av{width:40px;height:40px;border-radius:50%;background:var(--ac2);color:var(--ac);display:flex;align-items:center;justify-content:center;font-weight:700;flex:none}
+.step{display:flex;gap:10px;align-items:center;padding:8px 0}.step i{font-style:normal;width:28px;height:28px;border-radius:50%;background:var(--ac);color:#fff;display:flex;align-items:center;justify-content:center;flex:none}
+#toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:var(--tx);color:var(--bg);padding:10px 18px;border-radius:99px;opacity:0;transition:opacity .25s;pointer-events:none;z-index:20;max-width:90%;text-align:center}#toast.on{opacity:1}
+@media (max-width:600px){nav{position:fixed;top:auto;bottom:0;left:0;right:0;padding:8px 8px calc(8px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--bd)}main{padding-bottom:96px}.btn,input,select{min-height:44px}form{grid-template-columns:1fr 1fr}th,td{font-size:14px}nav button{font-size:12px;padding:6px 2px;line-height:1.25}body{overflow-x:hidden;-webkit-tap-highlight-color:transparent}button,select{touch-action:manipulation}h1{font-size:18px}}
+@media print{nav,form,.x,.btn{display:none!important}}
+</style></head><body>
+<header><h1>🌶️ መአዛ ባልትና – የግዢ አስተዳደር</h1><div class="mu" id="st"></div></header>
+<nav id="nav"></nav><main id="v"></main><div id="toast"></div>
+<script>
+var S={sup:[],prod:[],pur:[],pay:[]},tab='home',supId=null,saveT=null,db=null,uid=null,LK='baltina-purchases-v1';
+var $=function(i){return document.getElementById(i)};
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function id(){return Date.now().toString(36)+Math.random().toString(36).slice(2,6)}
+function today(){var d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+function m(n){return (Math.round(n*100)/100).toLocaleString('en-US')+' ብር'}
+function sup(i){return S.sup.find(function(x){return x.id==i})||{name:'?'}}
+function prod(i){return S.prod.find(function(x){return x.id==i})||{name:'?',unit:''}}
+function tot(p){return p.price==null?null:p.qty*p.price}
+function supStats(sid){var b=0,c=0,pd=0,pend=0;S.pur.forEach(function(p){if(p.sid!=sid)return;var t=tot(p);if(t==null){pend++;return}b+=t;if(p.type=='credit')c+=t});S.pay.forEach(function(p){if(p.sid==sid)pd+=p.amount});return{total:b,credit:c,paid:pd,bal:c-pd,pend:pend}}
+function setSt(t){$('st').textContent=t}
+function save(){try{localStorage.setItem(LK,JSON.stringify(S))}catch(e){}clearTimeout(saveT);saveT=setTimeout(function(){if(db&&uid){db.collection('data/users/'+uid).doc('main').set({json:JSON.stringify(S)}).then(function(){setSt('✓ ተቀምጧል')}).catch(function(){setSt('⚠ በዚህ መሳሪያ ብቻ ተቀምጧል')})}else setSt('በዚህ መሳሪያ ተቀምጧል')},400)}
+async function load(){
+ try{var l=localStorage.getItem(LK);if(l)S=JSON.parse(l)}catch(e){}
+ render();
+ try{var u=await claude.use('user');db=await claude.use('db');if(u&&db){uid=await u.id();var d=await db.collection('data/users/'+uid).doc('main').get();var v=d&&(d.data?d.data():d);if(v&&v.json){S=JSON.parse(v.json);setSt('✓ ተጭኗል')}else if(S.pur.length||S.sup.length)save();render()}}catch(e){}
+}
+function render(){
+ var T=[['home','<span style="font-size:18px;display:block">🏠</span>ዳሽቦርድ'],['buy','<span style="font-size:18px;display:block">🛒</span>ግዢ'],['sup','<span style="font-size:18px;display:block">🚚</span>አቅራቢዎች'],['prod','<span style="font-size:18px;display:block">🌶️</span>ምርቶች']];
+ $('nav').innerHTML=T.map(function(t){return '<button data-t="'+t[0]+'" class="'+(tab==t[0]?'on':'')+'">'+t[1]+'</button>'}).join('');
+ $('v').innerHTML=({home:vHome,buy:vBuy,sup:vSup,prod:vProd})[tab]();bt();
+}
+function opts(a,sel){return a.map(function(x){return '<option value="'+x.id+'"'+(x.id==sel?' selected':'')+'>'+esc(x.name)+(x.unit?' ('+esc(x.unit)+')':'')+'</option>'}).join('')}
+function vHome(){
+ var owed=0,pend=0,mon=0,ym=em(today());
+ S.sup.forEach(function(s){owed+=supStats(s.id).bal});
+ S.pur.forEach(function(p){if(p.price==null)pend++;else if(em(p.date)==ym)mon+=tot(p)});
+ var h=(S.sup.length&&S.prod.length?'':onboard())+'<div class="grid"><div class="stat"><span>ጠቅላላ ቀሪ እዳ</span><b class="'+(owed>0?'bad':'ok')+'">'+m(owed)+'</b></div><div class="stat"><span>የዚህ ወር ግዢ</span><b>'+m(mon)+'</b></div><div class="stat"><span>ዋጋ የሚጠብቁ</span><b class="warn">'+pend+'</b></div></div><div class="qa"><button data-a="go" data-i="buy"><span>🛒</span>አዲስ ግዢ</button><button data-a="go" data-i="bun"><span>📦</span>ጥቅል ግዢ</button><button data-a="go" data-i="sup"><span>💵</span>ክፍያ</button></div>';
+ var P=S.pur.filter(function(p){return p.price==null});
+ if(P.length){h+='<h2>⏳ ዋጋ የሚጠብቁ ግዢዎች</h2><div class="card">'+P.map(function(p){return '<div class="pend"><div style="flex:1;min-width:150px"><b>'+esc(prod(p.pid).name)+'</b> × '+p.qty+' '+esc(prod(p.pid).unit)+'<div class="mu">'+esc(sup(p.sid).name)+' · '+fd(p.date)+'</div></div><input type="number" step="any" placeholder="የአንዱ ዋጋ" id="pp'+p.id+'"><button class="btn" data-a="setp" data-i="'+p.id+'">ሙላ</button></div>'}).join('')+'</div>'}
+ h+='<h2>አቅራቢዎች – ሂሳብ</h2><div class="card tw"><table><tr><th>አቅራቢ</th><th class="r">ጠቅላላ ግዢ</th><th class="r">የተከፈለ</th><th class="r">ቀሪ</th></tr>'+(S.sup.map(function(s){var t=supStats(s.id);return '<tr><td><a class="l" data-a="open" data-i="'+s.id+'">'+esc(s.name)+'</a>'+(t.pend?' <span class="tag">'+t.pend+' ፔንዲንግ</span>':'')+'</td><td class="r">'+m(t.total)+'</td><td class="r">'+m(t.paid)+'</td><td class="r '+(t.bal>0?'bad':'ok')+'"><b>'+m(t.bal)+'</b></td></tr>'}).join('')||'<tr><td colspan="4" class="mu">መጀመሪያ አቅራቢ ያክሉ</td></tr>')+'</table></div>';
+ return h+(DS=='available'||DS=='installed'?'<div class="card"><button class="btn" data-a="dti">'+(DS=='installed'?'💻 አፑን ክፈት':'💻 እንደ ዴስክቶፕ አፕ ጫን')+'</button><div class="mu" style="margin-top:8px">በራሱ መስኮትና አዶ እንደ አፕ ይከፈታል።</div></div>':'')+'<h2>📥 ወደ ኤክሴል / ጉግል ሺት አውጣ</h2><div class="card">'+(DL?'<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-a="exp" data-i="all">ሁሉም ግዢና ክፍያ</button><button class="btn s" data-a="exp" data-i="sup">የአቅራቢ ሂሳብ ማጠቃለያ</button></div><div class="mu" style="margin-top:8px">የተቀመጠውን ፋይል በኤክሴል ይክፈቱ፤ ወይም ወደ ጉግል ድራይቭ ይስቀሉና በጉግል ሺት ይክፈቱ።</div>':'<div class="mu">ፋይል ማውረድ በዚህ ቦታ አይሰራም፤ ገጹን በኮምፒውተር ወይም በስልክ ብሮውዘር ይክፈቱ።</div>')+'</div><button class="btn s" onclick="window.print()">🖨 ሪፖርት አትም</button>';
+}
+function vBuy(){
+ if(!S.sup.length||!S.prod.length)return '<div class="card">መጀመሪያ በ«አቅራቢዎች» እና «ምርቶች» ገጽ ውስጥ ያስገቡ።</div>';
+ var h=segB()+(bm=='bun'?vBun():vbox('buy'))+(bm=='bun'?'<div style="display:none">':'')+'<div class="card"><form id="fb">'+edate(today(),false)+'<div><label>አቅራቢ</label><select name="s">'+opts(S.sup)+'</select></div><div><label>ምርት</label><select name="p">'+opts(S.prod)+'</select></div><div><label>መጠን</label><input name="q" type="number" step="any" required></div><div><label>የዛሬ ዋጋ (የተለመደው ገብቷል፤ ከተቀየረ ያስተካክሉ፤ ካልታወቀ ባዶ ያድርጉ)</label><input name="pr" type="number" step="any" value="'+(S.prod[0].dp==null?'':S.prod[0].dp)+'"><label style="margin-top:4px"><input type="checkbox" name="mk" style="width:auto"> እንደ አዲስ የተለመደ ዋጋ አስቀምጥ</label></div><div><label>አከፋፈል</label><select name="t"><option value="credit">በዱቤ</option><option value="cash">በካሽ</option></select></div><button class="btn">+ ግዢ ጨምር</button></form></div>'+(bm=='bun'?'</div>':'')+'<h2>የግዢ ዝርዝር</h2><div class="card tw"><table><tr><th>ቀን</th><th>አቅራቢ / ምርት</th><th class="r">ጠቅላላ</th><th></th></tr>';
+ h+=S.pur.slice().sort(function(a,b){return b.date<a.date?-1:b.date>a.date?1:0}).slice(0,60).map(function(p){var t=tot(p);return '<tr><td>'+fd(p.date)+'</td><td>'+esc(sup(p.sid).name)+'<br><span class="mu">'+(p.bn?esc(p.bn)+' › ':'')+esc(prod(p.pid).name)+' · '+p.qty+' '+esc(prod(p.pid).unit)+(p.price!=null?' × '+p.price:'')+' · '+(p.type=='cash'?'ካሽ':'ዱቤ')+'</span></td><td class="r">'+(t==null?'<span class="tag">ፔንዲንግ</span>':m(t))+'</td><td><button class="x" data-a="dp" data-i="'+p.id+'">×</button></td></tr>'}).join('');
+ return h+'</table></div>';
+}
+function vSup(){
+ if(supId){var s=sup(supId),t=supStats(supId),ev=[];
+  S.pur.forEach(function(p){if(p.sid==supId)ev.push({d:p.date,k:'p',x:p})});S.pay.forEach(function(p){if(p.sid==supId)ev.push({d:p.date,k:'y',x:p})});
+  ev.sort(function(a,b){return a.d<b.d?-1:a.d>b.d?1:0});var run=0;
+  var rows=ev.map(function(e){var x=e.x;if(e.k=='p'){var tt=tot(x);if(tt!=null&&x.type=='credit')run+=tt;return '<tr><td>'+fd(e.d)+'</td><td>ግዢ: '+esc(prod(x.pid).name)+' · '+x.qty+' '+esc(prod(x.pid).unit)+(x.price!=null?' × '+x.price:'')+' <span class="tag">'+(x.type=='cash'?'ካሽ':'ዱቤ')+'</span></td><td class="r">'+(tt==null?'<span class="tag">ፔንዲንግ</span>':m(tt))+'</td><td class="r">'+m(run)+'</td></tr>'}
+   run-=x.amount;return '<tr><td>'+fd(e.d)+(x.method=='bank'?'<br><span class="mu">'+gs(e.d)+' (አውሮፓ)</span>':'')+'</td><td class="ok">ክፍያ'+(x.method=='bank'?' <span class="tag">ባንክ</span>':x.method=='cash'?' <span class="tag">ካሽ</span>':'')+(x.note?': '+esc(x.note):'')+' <button class="x" data-a="dy" data-i="'+x.id+'">×</button></td><td class="r ok">−'+m(x.amount)+'</td><td class="r">'+m(run)+'</td></tr>'}).join('');
+  return '<a class="l" data-a="back">← ወደ ዝርዝር</a><h2>'+esc(s.name)+(s.phone?' · '+esc(s.phone):'')+'</h2><div class="grid"><div class="stat"><span>ጠቅላላ ግዢ</span><b>'+m(t.total)+'</b></div><div class="stat"><span>የተከፈለ</span><b class="ok">'+m(t.paid)+'</b></div><div class="stat"><span>ቀሪ እዳ</span><b class="'+(t.bal>0?'bad':'ok')+'">'+m(t.bal)+'</b></div></div><h2>ክፍያ መዝግብ</h2>'+vbox('pay')+'<div class="card"><form id="fy">'+edate(today(),true)+'<div><label>መጠን (ብር)</label><input name="a" type="number" step="any" required></div><div><label>የክፍያ መንገድ</label><select name="mt"><option value="cash">ካሽ</option><option value="bank">ባንክ</option></select></div><div><label>ማስታወሻ (የባንክ ደረሰኝ ቁጥር…)</label><input name="n"></div><button class="btn">+ ክፍያ</button></form></div>'+vDays(supId)+'<h2>ሂስትሪ</h2><div class="card tw"><table><tr><th>ቀን</th><th>ዝርዝር</th><th class="r">መጠን</th><th class="r">ቀሪ</th></tr>'+(rows||'<tr><td colspan="4" class="mu">ገና ምንም የለም</td></tr>')+'</table></div>'}
+ return '<div class="card"><form id="fs"><div><label>የአቅራቢ ስም</label><input name="n" required></div><div><label>ስልክ</label><input name="ph"></div><button class="btn">+ አቅራቢ</button></form></div><div class="card">'+(S.sup.map(function(s){var t=supStats(s.id);return '<div class="pend"><div class="av">'+esc(s.name.charAt(0))+'</div><a class="l" style="flex:1;text-decoration:none;font-weight:600" data-a="open" data-i="'+s.id+'">'+esc(s.name)+'<div class="mu">ቀሪ እዳ</div></a><b class="'+(t.bal>0?'bad':'ok')+'">'+m(t.bal)+'</b><button class="x" data-a="ds" data-i="'+s.id+'">×</button></div>'}).join('')||'<span class="mu">ባዶ</span>')+'</div>';
+}
+function vProd(){
+ return '<div class="card"><form id="fp"><div><label>የምርት ስም</label><input name="n" required></div><div><label>መለኪያ (ኪሎ፣ ሊትር…)</label><input name="u" value="ኪሎ"></div><div><label>የተለመደ የገበያ ዋጋ (አማራጭ)</label><input name="dp" type="number" step="any"></div><button class="btn">+ ምርት</button></form></div>'+(S.prod.map(function(p){var by={};S.pur.forEach(function(x){if(x.pid==p.id&&x.price!=null){if(!by[x.sid]||x.date>=by[x.sid].d)by[x.sid]={d:x.date,p:x.price}}});var ks=Object.keys(by).sort(function(a,b){return by[a].p-by[b].p});
+  return '<div class="card"><div class="pend" style="border:0;padding:0"><b style="flex:1">'+esc(p.name)+' <span class="mu">('+esc(p.unit)+')</span></b><input type="number" step="any" placeholder="የተለመደ ዋጋ" id="dp'+p.id+'" value="'+(p.dp==null?'':p.dp)+'" style="width:110px"><button class="btn s" data-a="sdp" data-i="'+p.id+'">አስቀምጥ</button><button class="x" data-a="dr" data-i="'+p.id+'">×</button></div>'+(ks.length?ks.map(function(k,i){return '<div class="mu">'+esc(sup(k).name)+': <b class="'+(i==0&&ks.length>1?'ok':'')+'">'+by[k].p+' ብር</b> ('+fd(by[k].d)+')'+(i==0&&ks.length>1?' ← ርካሽ':'')+'</div>'}).join(''):'<div class="mu">ገና ዋጋ የለም</div>')+'</div>'}).join('')||'<div class="card mu">ባዶ</div>');
+}
+document.addEventListener('click',function(e){
+ var t=e.target.closest('[data-t],[data-a]');if(!t)return;
+ if(t.dataset.t){tab=t.dataset.t;supId=null;return render()}
+ var a=t.dataset.a,i=t.dataset.i;
+ if(a=='open'){tab='sup';supId=i;return render()}
+ if(a=='back'){supId=null;return render()}
+ if(a=='sdp'){var dv=$('dp'+i).value;prod(i).dp=dv===''?null:parseFloat(dv);save();return render()}
+ if(a=='mic')return mic();
+ if(a=='fill')return fill(t.dataset.k);
+ if(a=='bx'||a=='ba'||a=='bd')return bact(a,i);
+ if(a=='exp')return exportCsv(i);
+ if(a=='dti'){DT.install[DS=='installed'?'open':'request']().then(function(r){if(r=='installed')toast('✓ እየተጫነ ነው')}).catch(function(){toast('አልተሳካም')});return}
+ if(a=='bm1'||a=='bm2'){bm=a=='bm2'?'bun':'one';return render()}
+ if(a=='go'){if(i=='sup'){tab='sup';supId=null;toast('አቅራቢ ይምረጡ ← «ክፍያ መዝግብ»')}else{tab='buy';bm=i=='bun'?'bun':'one'}window.scrollTo(0,0);return render()}
+ if(a=='setp'){var v=parseFloat($('pp'+i).value);if(isNaN(v))return;S.pur.find(function(p){return p.id==i}).price=v}
+ else if(!confirm('እርግጠኛ ነዎት? ይሰረዛል።'))return;
+ else if(a=='dp')S.pur=S.pur.filter(function(p){return p.id!=i});
+ else if(a=='dy')S.pay=S.pay.filter(function(p){return p.id!=i});
+ else if(a=='ds'){S.sup=S.sup.filter(function(p){return p.id!=i});S.pur=S.pur.filter(function(p){return p.sid!=i});S.pay=S.pay.filter(function(p){return p.sid!=i})}
+ else if(a=='dr'){S.prod=S.prod.filter(function(p){return p.id!=i});S.pur=S.pur.filter(function(p){return p.pid!=i})}
+ save();render();
+});
+document.addEventListener('submit',function(e){
+ e.preventDefault();var f=e.target,v=function(n){return f.elements[n].value};
+ toast('✓ ተመዝግቧል');if(f.id=='fbu')bunSubmit(f);
+ if(f.id=='fb'){S.pur.push({id:id(),date:v('d'),sid:v('s'),pid:v('p'),qty:parseFloat(v('q')),price:v('pr')===''?null:parseFloat(v('pr')),type:v('t')});if(f.elements['mk'].checked&&v('pr')!=='')prod(v('p')).dp=parseFloat(v('pr'))}
+ if(f.id=='fy')S.pay.push({id:id(),sid:supId,date:v('d'),amount:parseFloat(v('a')),method:v('mt'),note:v('n')});
+ if(f.id=='fs')S.sup.push({id:id(),name:v('n').trim(),phone:v('ph').trim()});
+ if(f.id=='fp')S.prod.push({id:id(),name:v('n').trim(),unit:v('u').trim(),dp:v('dp')===''?null:parseFloat(v('dp'))});
+ save();render();
+});
+document.addEventListener('change',function(e){var t=e.target;if(t.name=='p'&&t.form&&t.form.id=='fb'){var d=prod(t.value).dp;t.form.elements['pr'].value=d==null?'':d}});
+var rec=null,listening=false,DICT=null,SAMP=null;
+function vbox(k){return '<div class="card"><label>🎤 ተናግረው ወይም ጽፈው ያስገቡ — ለምሳሌ፦ «ከአበበ 10 ኪሎ በርበሬ በ450 በዱቤ ገዛሁ»</label><textarea id="vt" rows="2"></textarea><div style="display:flex;gap:8px;margin-top:8px"><button type="button" class="btn s" data-a="mic" id="mb">🎤 ተናገር</button><button type="button" class="btn" data-a="fill" data-k="'+k+'">✨ ቅጹን ሙላ</button></div><div class="mu" id="vs"></div></div>'}
+function vs(t){var e=$('vs');if(e)e.textContent=t}
+function addT(t){var e=$('vt');if(e)e.value=(e.value?e.value+' ':'')+t}
+function setBtn(){var b=$('mb');if(b)b.textContent=listening?'⏹ ጨርስ':'🎤 ተናገር'}
+function mic(){
+ if(listening){listening=false;setBtn();if(rec){try{rec.stop()}catch(e){}}if(DICT)DICT.stop().catch(function(){});return}
+ var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(SR){rec=new SR();rec.lang='am-ET';rec.interimResults=false;rec.continuous=true;rec.onresult=function(e){for(var i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal)addT(e.results[i][0].transcript)};rec.onend=function(){listening=false;setBtn()};rec.onerror=function(e){vs('ድምጽ አልተሳካም ('+e.error+')። በኪቦርዱ ላይ ያለውን 🎤 ይጠቀሙ።')};listening=true;setBtn();try{rec.start()}catch(e){}return}
+ if(DICT){listening=true;setBtn();DICT.start().catch(function(){listening=false;setBtn();vs('ማይክ አልተፈቀደም')});return}
+ vs('እዚህ አሳሽ ውስጥ ማይክ አይሰራም። በስልክ ኪቦርድዎ ላይ ያለውን 🎤 ተጭነው ወደ ሳጥኑ ይናገሩ።');
+}
+async function fill(k){
+ var el=$('vt'),t=el&&el.value.trim();if(!t)return vs('መጀመሪያ ይናገሩ ወይም ይጻፉ');
+ if(!SAMP)return vs('በራስ መሙላት እዚህ አይገኝም፤ ቅጹን በእጅ ይሙሉ');
+ vs('እየተረጎመ ነው…');
+ var P='Extract data from this Amharic speech transcript for a spice/baltina shop purchase app. Reply with JSON only, no other text. Convert Amharic number words and Ge\'ez numerals to Arabic digits. Today is '+today()+'. Suppliers: '+JSON.stringify(S.sup.map(function(x){return{id:x.id,name:x.name}}))+'. Products: '+JSON.stringify(S.prod.map(function(x){return{id:x.id,name:x.name}}))+'. Keys: sid (supplier id or null), pid (product id or null), qty (number or null), price (price per unit, number or null), type ("credit" if በዱቤ/ዱቤ, "cash" if በካሽ/ካሽ, else null), amount (payment amount or null), method (bank if ባንክ, cash if ካሽ, else null), date (YYYY-MM-DD or null), note (string or null). Transcript: '+t;
+ try{
+  var r=await SAMP.json(P),f=$(k=='buy'?'fb':'fy'),n=0;
+  function put(nm,v){if(v==null||!f||!f.elements[nm])return;f.elements[nm].value=v;n++}
+  if(r.date&&f)setDate(f,r.date);
+  if(k=='buy'){put('s',r.sid);put('p',r.pid);put('q',r.qty);put('pr',r.price);put('t',r.type);if(!r.sid)vs('አቅራቢው አልተገኘም፤ ከዝርዝሩ ይምረጡ');if(!r.pid)vs('ምርቱ አልተገኘም፤ ከዝርዝሩ ይምረጡ')}else{put('a',r.amount);put('mt',r.method);put('n',r.note)}
+  if(r.sid&&r.pid||k!='buy')vs('✓ ተሞልቷል፤ አረጋግጠው ያስገቡ');
+  if(f)f.scrollIntoView({behavior:'smooth',block:'center'});
+ }catch(e){vs('አልተሳካም፤ እንደገና ይሞክሩ ወይም በእጅ ይሙሉ')}
+}
+async function initVoice(){try{SAMP=await claude.use('sample')}catch(e){}try{DICT=await claude.use('dictation');if(DICT){DICT.onFinal(function(r){addT(r.text)});DICT.onState(function(s){if(s.state=='idle'){listening=false;setBtn()}})}}catch(e){}}
+var EM=['መስከረም','ጥቅምት','ኅዳር','ታኅሣሥ','ጥር','የካቲት','መጋቢት','ሚያዝያ','ግንቦት','ሰኔ','ሐምሌ','ነሐሴ','ጳጉሜን'];
+function g2j(y,m,d){var a=Math.floor((14-m)/12),y2=y+4800-a,m2=m+12*a-3;return d+Math.floor((153*m2+2)/5)+365*y2+Math.floor(y2/4)-Math.floor(y2/100)+Math.floor(y2/400)-32045}
+function j2g(j){var a=j+32044,b=Math.floor((4*a+3)/146097),c=a-Math.floor(146097*b/4),d=Math.floor((4*c+3)/1461),e=c-Math.floor(1461*d/4),m=Math.floor((5*e+2)/153);return{y:100*b+d-4800+Math.floor(m/10),m:m+3-12*Math.floor(m/10),d:e-Math.floor((153*m+2)/5)+1}}
+function e2j(y,m,d){return 1723856+365+365*(y-1)+Math.floor(y/4)+30*m+d-31}
+function j2e(j){var r=(j-1723856)%1461,n=(r%365)+365*Math.floor(r/1460);return{y:4*Math.floor((j-1723856)/1461)+Math.floor(r/365)-Math.floor(r/1460),m:Math.floor(n/30)+1,d:(n%30)+1}}
+function toEth(iso){var p=iso.split('-');return j2e(g2j(+p[0],+p[1],+p[2]))}
+function pad(n){return String(n).padStart(2,'0')}
+function e2iso(y,m,d){var g=j2g(e2j(y,m,d));return g.y+'-'+pad(g.m)+'-'+pad(g.d)}
+function fd(iso){var e=toEth(iso);return e.d+' '+EM[e.m-1]+' '+e.y}
+function gs(iso){var p=iso.split('-');return p[2]+'/'+p[1]+'/'+p[0]}
+function em(iso){var e=toEth(iso);return e.y+'-'+e.m}
+function edate(iso,g){var e=toEth(iso),ds='',ms='',ys='',i,y;for(i=1;i<=30;i++)ds+='<option'+(i==e.d?' selected':'')+'>'+i+'</option>';EM.forEach(function(n,k){ms+='<option value="'+(k+1)+'"'+(k+1==e.m?' selected':'')+'>'+n+'</option>'});for(y=e.y-3;y<=e.y+1;y++)ys+='<option'+(y==e.y?' selected':'')+'>'+y+'</option>';return '<div class="dw" style="grid-column:1/-1"><label>ቀን (ኢትዮጵያ ዓ.ም)</label><div style="display:flex;gap:6px"><select data-e="d">'+ds+'</select><select data-e="m">'+ms+'</select><select data-e="y">'+ys+'</select></div>'+(g?'<label>የአውሮፓ ቀን (በባንክ ደረሰኝ ላይ ያለው)</label><input type="date" data-e="g" value="'+iso+'">':'')+'<input type="hidden" name="d" value="'+iso+'"></div>'}
+function setDate(f,iso){var w=f.querySelector('.dw');if(!w)return;if(f.id=='fbu')BB.date=iso;var e=toEth(iso);w.querySelector('[name=d]').value=iso;w.querySelector('[data-e=d]').value=e.d;w.querySelector('[data-e=m]').value=e.m;w.querySelector('[data-e=y]').value=e.y;var g=w.querySelector('[data-e=g]');if(g)g.value=iso}
+document.addEventListener('change',function(ev){var t=ev.target;if(!t.dataset||!t.dataset.e)return;var w=t.closest('.dw'),iso;if(t.dataset.e=='g'){if(!t.value)return;iso=t.value}else{var d=+w.querySelector('[data-e=d]').value,m=+w.querySelector('[data-e=m]').value,y=+w.querySelector('[data-e=y]').value;if(m==13)d=Math.min(d,y%4==3?6:5);iso=e2iso(y,m,d)}setDate(t.form,iso)});
+var BB={bid:'',name:'',sid:'',type:'credit',date:null,items:[],sv:null};
+function bItems(b){return b?b.items.map(function(x){var d=prod(x.pid).dp;return{pid:x.pid,qty:x.qty,price:d==null?null:d}}):[]}
+function bt(){var s=0,n=0;BB.items.forEach(function(i){if(i.qty>0){if(i.price==null)n++;else s+=i.qty*i.price}});var e=$('bt');if(e)e.textContent='ጠቅላላ: '+m(s)+(n?' (+ '+n+' ፔንዲንግ)':'')}
+function vBun(){
+ var tpl=S.bun=S.bun||[];if(!BB.date)BB.date=today();if(!BB.sid&&S.sup.length)BB.sid=S.sup[0].id;
+ var sv=BB.sv==null?!BB.bid:BB.sv,free=S.prod.filter(function(x){return !BB.items.some(function(i){return i.pid==x.id})});
+ var rows=BB.items.map(function(it,i){return '<tr><td>'+esc(prod(it.pid).name)+' <span class="mu">'+esc(prod(it.pid).unit)+'</span></td><td><input type="number" step="any" data-bi="'+i+'" data-f="qty" value="'+(it.qty==null?'':it.qty)+'" style="width:80px"></td><td><input type="number" step="any" data-bi="'+i+'" data-f="price" value="'+(it.price==null?'':it.price)+'" style="width:90px"></td><td><button type="button" class="x" data-a="bx" data-i="'+i+'">×</button></td></tr>'}).join('');
+ return '<div class="card"><b>📦 ጥቅል ግዢ</b> <span class="mu">(የበርበሬ ቅመም፣ ሽሮ ቅመም፣ የሙቅ እህል…)</span><form id="fbu" style="margin-top:8px"><div><label>አቅራቢ</label><select name="s">'+opts(S.sup,BB.sid)+'</select></div><div><label>ጥቅል</label><select name="b"><option value="">— አዲስ ጥቅል —</option>'+opts(tpl,BB.bid)+'</select></div>'+edate(BB.date,false)+'<div><label>አከፋፈል</label><select name="t"><option value="credit"'+(BB.type=='credit'?' selected':'')+'>በዱቤ</option><option value="cash"'+(BB.type=='cash'?' selected':'')+'>በካሽ</option></select></div>'+(BB.bid?'':'<div><label>የጥቅሉ ስም</label><input name="bn" value="'+esc(BB.name)+'"></div>')+'<div class="tw" style="grid-column:1/-1"><table><tr><th>ምርት</th><th>መጠን</th><th>የአንዱ ዋጋ</th><th></th></tr>'+(rows||'<tr><td colspan="4" class="mu">ከታች ምርት ይጨምሩ</td></tr>')+'</table></div><div style="grid-column:1/-1;display:flex;gap:6px"><select id="ba">'+opts(free)+'</select><button type="button" class="btn s" data-a="ba">+ ጨምር</button></div><div style="grid-column:1/-1"><b id="bt"></b></div><label style="grid-column:1/-1"><input type="checkbox" name="sv" style="width:auto"'+(sv?' checked':'')+'> ይህን ዝርዝር ለቀጣይ አስቀምጥ (ጥቅሉን አዘምን)</label><button class="btn">+ ጥቅል ግዢ መዝግብ</button>'+(BB.bid?'<button type="button" class="btn s" data-a="bd">ጥቅሉን ሰርዝ</button>':'')+'</form></div>'}
+function bact(a,i){
+ if(a=='bx')BB.items.splice(+i,1);
+ else if(a=='ba'){var p=$('ba').value;if(!p)return;BB.items.push({pid:p,qty:null,price:prod(p).dp==null?null:prod(p).dp})}
+ else if(a=='bd'){if(!confirm('ጥቅሉ ይሰረዛል (የቆዩ ግዢዎች አይሰረዙም)።'))return;S.bun=S.bun.filter(function(x){return x.id!=BB.bid});BB.bid='';BB.items=[];save()}
+ render()}
+function bunSubmit(f){
+ var v=function(n){return f.elements[n]?f.elements[n].value:''},its=BB.items.filter(function(x){return x.qty>0});
+ if(!its.length||!v('s'))return alert('አቅራቢና ቢያንስ አንድ ምርት ከመጠን ጋር ያስገቡ');
+ var tpl=S.bun=S.bun||[],cur=tpl.find(function(x){return x.id==BB.bid}),nm=cur?cur.name:(v('bn').trim()||'ጥቅል'),bid=id();
+ its.forEach(function(x){S.pur.push({id:id(),date:v('d'),sid:v('s'),pid:x.pid,qty:x.qty,price:x.price==null?null:x.price,type:v('t'),bid:bid,bn:nm})});
+ if(f.elements['sv'].checked){var li=its.map(function(x){return{pid:x.pid,qty:x.qty}});if(cur)cur.items=li;else{var nb={id:id(),name:nm,items:li};tpl.push(nb);BB.bid=nb.id}}
+ BB.items=bItems(tpl.find(function(x){return x.id==BB.bid}));BB.name='';BB.sv=null}
+function vDays(sid){
+ var D={};S.pur.forEach(function(p){if(p.sid==sid)(D[p.date]=D[p.date]||{p:[],y:[]}).p.push(p)});S.pay.forEach(function(p){if(p.sid==sid)(D[p.date]=D[p.date]||{p:[],y:[]}).y.push(p)});
+ var ks=Object.keys(D).sort().reverse();
+ return '<h2>📅 ዕለታዊ ዝርዝር <span class="mu">(ቀኑን ነክተው ይክፈቱ)</span></h2>'+(ks.map(function(k){var d=D[k],T=0,pn=0,G={};
+  d.p.forEach(function(p){var t=tot(p);if(t==null)pn++;else T+=t;var g=p.bn||'';(G[g]=G[g]||[]).push(p)});
+  var body=Object.keys(G).map(function(g){return (g?'<tr><td colspan="4"><b>📦 '+esc(g)+'</b></td></tr>':'')+G[g].map(function(p){var t=tot(p);return '<tr><td>'+esc(prod(p.pid).name)+'</td><td>'+p.qty+' '+esc(prod(p.pid).unit)+'</td><td class="r">'+(p.price==null?'—':p.price)+'</td><td class="r">'+(t==null?'<span class="tag">ፔንዲንግ</span>':m(t))+'</td></tr>'}).join('')}).join('');
+  body+=d.y.map(function(y){return '<tr class="ok"><td colspan="3">ክፍያ'+(y.method=='bank'?' (ባንክ)':y.method=='cash'?' (ካሽ)':'')+(y.note?': '+esc(y.note):'')+'</td><td class="r">−'+m(y.amount)+'</td></tr>'}).join('');
+  return '<details class="card"><summary><b>'+fd(k)+'</b> · ግዢ '+m(T)+(pn?' · '+pn+' ፔንዲንግ':'')+'</summary><div class="tw"><table><tr><th>ምርት</th><th>መጠን</th><th class="r">ዋጋ</th><th class="r">ጠቅላላ</th></tr>'+body+'</table></div></details>'}).join('')||'<div class="card mu">ገና ምንም የለም</div>')}
+document.addEventListener('input',function(e){var t=e.target;if(t.dataset&&t.dataset.bi!==undefined){BB.items[+t.dataset.bi][t.dataset.f]=t.value===''?null:parseFloat(t.value);bt()}if(t.name=='bn'&&t.form&&t.form.id=='fbu')BB.name=t.value});
+document.addEventListener('change',function(e){var t=e.target,f=t.form;if(!f||f.id!='fbu')return;
+ if(t.name=='s')BB.sid=t.value;if(t.name=='t')BB.type=t.value;if(t.name=='sv')BB.sv=t.checked;
+ if(t.name=='b'){BB.bid=t.value;BB.items=bItems((S.bun||[]).find(function(x){return x.id==t.value}));BB.sv=null;render()}});
+
+var bm='one';
+function toast(t){var e=$('toast');e.textContent=t;e.className='on';clearTimeout(toast.t);toast.t=setTimeout(function(){e.className=''},2000)}
+function segB(){return '<div class="seg"><button data-a="bm1" class="'+(bm=='one'?'on':'')+'">🛒 አንድ ምርት</button><button data-a="bm2" class="'+(bm=='bun'?'on':'')+'">📦 ጥቅል</button></div>'}
+function onboard(){return '<div class="card"><b>👋 እንኳን ደህና መጡ — በ3 ደረጃ ይጀምሩ</b><div class="step"><i>1</i>በ«🚚 አቅራቢዎች» አቅራቢ ያስገቡ</div><div class="step"><i>2</i>በ«🌶️ ምርቶች» ምርቶችንና የተለመደ ዋጋ ያስገቡ</div><div class="step"><i>3</i>በ«🛒 ግዢ» ግዢ ይመዝግቡ (ጥቅልም ይቻላል)</div></div>'}
+var DL=null;
+function csvq(v){v=v==null?'':String(v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}
+function exportCsv(k){
+ if(!DL)return;
+ var R=[],name;
+ if(k=='all'){R.push(['ቀን (ኢትዮጵያ)','ቀን (አውሮፓ)','አቅራቢ','አይነት','ጥቅል','ምርት','መጠን','የአንዱ ዋጋ','ጠቅላላ','አከፋፈል/መንገድ','ማስታወሻ']);
+  var ev=S.pur.map(function(p){return{d:p.date,r:[fd(p.date),gs(p.date),sup(p.sid).name,'ግዢ',p.bn||'',prod(p.pid).name,p.qty,p.price==null?'ፔንዲንግ':p.price,tot(p)==null?'':tot(p),p.type=='cash'?'ካሽ':'ዱቤ','']}}).concat(S.pay.map(function(p){return{d:p.date,r:[fd(p.date),gs(p.date),sup(p.sid).name,'ክፍያ','','','','',p.amount,p.method=='bank'?'ባንክ':p.method=='cash'?'ካሽ':'',p.note||'']}}));
+  ev.sort(function(a,b){return a.d<b.d?-1:a.d>b.d?1:0});ev.forEach(function(e){R.push(e.r)});name='baltina-all-'+today()+'.csv'}
+ else{R.push(['አቅራቢ','ስልክ','ጠቅላላ ግዢ','በዱቤ የተገዛ','የተከፈለ','ቀሪ እዳ','ፔንዲንግ ግዢዎች']);S.sup.forEach(function(s){var t=supStats(s.id);R.push([s.name,s.phone||'',t.total,t.credit,t.paid,t.bal,t.pend])});name='baltina-suppliers-'+today()+'.csv'}
+ var txt='\ufeff'+R.map(function(r){return r.map(csvq).join(',')}).join('\r\n');
+ DL.save({filename:name,data:new Blob([txt],{type:'text/csv;charset=utf-8'})}).then(function(){toast('✓ ፋይሉ ተቀምጧል')}).catch(function(e){if(e&&e.code!='declined')toast('አልተቀመጠም ('+(e&&e.code||'')+')')});
+}
+var DT=null,DS=null;
+async function initDL(){try{DL=await claude.use('downloads')}catch(e){}try{DT=await claude.use('desktop');if(DT&&DT.install)DS=await DT.install.state()}catch(e){}if((DL||DS)&&tab=='home')render()}
+load();initVoice();initDL();
+</script></body></html>
